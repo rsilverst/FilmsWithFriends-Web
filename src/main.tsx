@@ -1,0 +1,577 @@
+import { StrictMode, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  BrowserRouter,
+  Link,
+  NavLink,
+  Navigate,
+  Route,
+  Routes,
+  useNavigate,
+  useParams,
+} from "react-router-dom";
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from "firebase/auth";
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  deleteField,
+  doc,
+  getDocs,
+  onSnapshot,
+  query,
+  runTransaction,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from "firebase/firestore";
+import { auth, db, firebaseConfigured } from "./firebase";
+import { getTitleDetails, searchTitles, tmdbImage } from "./tmdb";
+import type {
+  Group,
+  HiddenItem,
+  Invite,
+  MemberProfile,
+  Recommendation,
+  TmdbDetails,
+  TmdbSearchResult,
+} from "./types";
+import "./styles.css";
+
+type Notice = { kind: "success" | "error"; message: string } | null;
+
+function profileFor(user: User): MemberProfile {
+  return {
+    displayName: user.displayName || user.email?.split("@")[0] || "Friend",
+    photoUrl: user.photoURL || "",
+  };
+}
+
+function asGroup(id: string, data: Record<string, unknown>): Group {
+  return {
+    id,
+    name: typeof data.name === "string" ? data.name : "Untitled group",
+    memberIds: Array.isArray(data.memberIds) ? data.memberIds.filter((value): value is string => typeof value === "string") : [],
+    ownerId: typeof data.ownerId === "string" ? data.ownerId : "",
+    memberProfiles: (data.memberProfiles as Record<string, MemberProfile> | undefined) || {},
+  };
+}
+
+function asInvite(id: string, data: Record<string, unknown>): Invite {
+  return {
+    id,
+    targetEmail: typeof data.targetEmail === "string" ? data.targetEmail : "",
+    groupId: typeof data.groupId === "string" ? data.groupId : "",
+    groupName: typeof data.groupName === "string" ? data.groupName : "A watchlist",
+    inviterId: typeof data.inviterId === "string" ? data.inviterId : "",
+  };
+}
+
+function asRecommendation(data: Record<string, unknown>): Recommendation {
+  return {
+    tmdbId: typeof data.tmdbId === "number" ? data.tmdbId : 0,
+    mediaType: data.mediaType === "tv" ? "tv" : "movie",
+    title: typeof data.title === "string" ? data.title : "Unknown title",
+    overview: typeof data.overview === "string" ? data.overview : "",
+    posterPath: typeof data.posterPath === "string" ? data.posterPath : "",
+    addedBy: typeof data.addedBy === "string" ? data.addedBy : "",
+    netScore: typeof data.netScore === "number" ? data.netScore : 0,
+    upvoters: Array.isArray(data.upvoters) ? data.upvoters.filter((value): value is string => typeof value === "string") : [],
+    downvoters: Array.isArray(data.downvoters) ? data.downvoters.filter((value): value is string => typeof value === "string") : [],
+    addedAtTimestamp: typeof data.addedAtTimestamp === "number" ? data.addedAtTimestamp : 0,
+  };
+}
+
+function asHiddenItem(data: Record<string, unknown>): HiddenItem {
+  return {
+    tmdbId: typeof data.tmdbId === "number" ? data.tmdbId : 0,
+    title: typeof data.title === "string" ? data.title : "Unknown title",
+    posterPath: typeof data.posterPath === "string" ? data.posterPath : "",
+    mediaType: data.mediaType === "tv" ? "tv" : "movie",
+    overview: typeof data.overview === "string" ? data.overview : "",
+    hiddenAtTimestamp: typeof data.hiddenAtTimestamp === "number" ? data.hiddenAtTimestamp : 0,
+  };
+}
+
+function titleOf(result: { title?: string; name?: string }) {
+  return result.title || result.name || "Unknown title";
+}
+
+function formatDate(timestamp: number) {
+  if (!timestamp) return "Recently added";
+  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(timestamp));
+}
+
+function Loading({ label = "Loading your watchlist…" }: { label?: string }) {
+  return <div className="loading"><span className="spinner" aria-hidden="true" />{label}</div>;
+}
+
+function Poster({ path, title, size = "small" }: { path?: string; title: string; size?: "small" | "medium" }) {
+  const source = tmdbImage(path, size);
+  return source ? <img className="poster" src={source} alt={`${title} poster`} /> : <div className="poster poster-fallback" aria-label={`No poster for ${title}`}>FWF</div>;
+}
+
+function NoticeBanner({ notice, onDismiss }: { notice: Notice; onDismiss: () => void }) {
+  if (!notice) return null;
+  return <button type="button" className={`notice ${notice.kind}`} onClick={onDismiss}>{notice.message}<span aria-hidden="true">×</span></button>;
+}
+
+function ConnectionRequired() {
+  return <main className="auth-shell"><section className="auth-card connection-card">
+    <div className="brand-mark">FWF</div>
+    <p className="eyebrow">Almost there</p>
+    <h1>Connect Films with Friends</h1>
+    <p>This web client is ready, but it needs the public configuration for the existing Firebase Web app and a browser-specific TMDB key.</p>
+    <p className="subtle">Add those values to this project’s local <code>.env</code> file, then restart the app. No data has been created or changed.</p>
+  </section></main>;
+}
+
+function Login({ onNotice }: { onNotice: (notice: Notice) => void }) {
+  const [busy, setBusy] = useState(false);
+  const beginSignIn = async () => {
+    if (!auth) return;
+    setBusy(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      await signInWithPopup(auth, provider);
+    } catch (error) {
+      onNotice({ kind: "error", message: error instanceof Error ? error.message : "Google sign-in did not finish." });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <main className="auth-shell"><section className="auth-card">
+    <div className="brand-mark">FWF</div>
+    <p className="eyebrow">Your shared screening room</p>
+    <h1>Choose what to watch together.</h1>
+    <p>Find great movies and shows, share them with friends, then vote until the group has a winner.</p>
+    <button className="google-button" onClick={beginSignIn} disabled={busy}>
+      <span className="google-g" aria-hidden="true">G</span>{busy ? "Signing you in…" : "Continue with Google"}
+    </button>
+    <p className="subtle">Use the same Google account as your Android or iOS app to see your existing groups.</p>
+  </section></main>;
+}
+
+function AppShell({ user, onNotice, children }: { user: User; onNotice: (notice: Notice) => void; children: ReactNode }) {
+  const navigate = useNavigate();
+  const profile = profileFor(user);
+  const handleSignOut = async () => {
+    if (!auth) return;
+    await signOut(auth);
+    navigate("/login");
+  };
+  return <div className="app-shell">
+    <header className="topbar">
+      <Link className="wordmark" to="/groups"><span>FWF</span> Films with Friends</Link>
+      <nav aria-label="Main navigation">
+        <NavLink to="/groups">Groups</NavLink>
+        <NavLink to="/hidden-items">Hidden</NavLink>
+      </nav>
+      <div className="account-menu">
+        {profile.photoUrl ? <img src={profile.photoUrl} alt="" referrerPolicy="no-referrer" /> : <span className="avatar-fallback">{profile.displayName.slice(0, 1)}</span>}
+        <button type="button" className="text-button" onClick={handleSignOut}>Sign out</button>
+      </div>
+    </header>
+    <main className="page"><NoticeBanner notice={null} onDismiss={() => onNotice(null)} />{children}</main>
+    <footer className="site-footer">
+      <a className="tmdb-mark" href="https://www.themoviedb.org/" target="_blank" rel="noreferrer">
+        <img src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg" alt="TMDB" />
+      </a>
+      <p>This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</p>
+    </footer>
+  </div>;
+}
+
+function Dashboard({ user, onNotice }: { user: User; onNotice: (notice: Notice) => void }) {
+  const navigate = useNavigate();
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [invites, setInvites] = useState<Invite[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [groupName, setGroupName] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    if (!db) return;
+    const groupQuery = query(collection(db, "groups"), where("memberIds", "array-contains", user.uid));
+    const inviteQuery = query(collection(db, "invites"), where("targetEmail", "==", user.email || ""));
+    const stopGroups = onSnapshot(groupQuery, (snapshot) => {
+      setGroups(snapshot.docs.map((entry) => asGroup(entry.id, entry.data())));
+      setLoading(false);
+    }, () => { setLoading(false); onNotice({ kind: "error", message: "Could not load your groups." }); });
+    const stopInvites = onSnapshot(inviteQuery, (snapshot) => setInvites(snapshot.docs.map((entry) => asInvite(entry.id, entry.data()))));
+    return () => { stopGroups(); stopInvites(); };
+  }, [user.uid, user.email, onNotice]);
+
+  useEffect(() => {
+    if (!db) return;
+    const firestore = db;
+    const profile = profileFor(user);
+    const staleGroups = groups.filter((group) => {
+      const stored = group.memberProfiles[user.uid];
+      return stored?.displayName !== profile.displayName || stored?.photoUrl !== profile.photoUrl;
+    });
+    if (!staleGroups.length) return;
+    void Promise.all(staleGroups.map((group) => updateDoc(
+      doc(firestore, "groups", group.id),
+      { [`memberProfiles.${user.uid}`]: profile },
+    ))).catch(() => onNotice({ kind: "error", message: "Could not refresh your member profile." }));
+  }, [groups, user, onNotice]);
+
+  const createGroup = async (event: FormEvent) => {
+    event.preventDefault();
+    const name = groupName.trim();
+    if (!name || !db) return;
+    setCreating(true);
+    try {
+      const profile = profileFor(user);
+      const groupRef = await addDoc(collection(db, "groups"), {
+        name,
+        memberIds: [user.uid],
+        ownerId: user.uid,
+        memberProfiles: { [user.uid]: profile },
+      });
+      setGroupName("");
+      navigate(`/groups/${groupRef.id}`);
+    } catch (error) {
+      onNotice({ kind: "error", message: error instanceof Error ? error.message : "Could not create the group." });
+    } finally { setCreating(false); }
+  };
+
+  const acceptInvite = async (invite: Invite) => {
+    if (!db) return;
+    const firestore = db;
+    try {
+      const matching = await getDocs(query(collection(firestore, "invites"), where("groupId", "==", invite.groupId), where("targetEmail", "==", invite.targetEmail)));
+      await runTransaction(firestore, async (transaction) => {
+        const groupRef = doc(firestore, "groups", invite.groupId);
+        const groupSnapshot = await transaction.get(groupRef);
+        if (!groupSnapshot.exists()) throw new Error("That group no longer exists.");
+        const group = asGroup(groupSnapshot.id, groupSnapshot.data());
+        if (!group.memberIds.includes(user.uid)) {
+          transaction.update(groupRef, {
+            memberIds: [...group.memberIds, user.uid],
+            [`memberProfiles.${user.uid}`]: profileFor(user),
+          });
+        }
+        matching.docs.forEach((entry) => transaction.delete(entry.ref));
+      });
+      navigate(`/groups/${invite.groupId}`);
+    } catch (error) { onNotice({ kind: "error", message: error instanceof Error ? error.message : "Could not accept this invite." }); }
+  };
+
+  const declineInvite = async (invite: Invite) => {
+    if (!db) return;
+    try {
+      const matching = await getDocs(query(collection(db, "invites"), where("groupId", "==", invite.groupId), where("targetEmail", "==", invite.targetEmail)));
+      const batch = writeBatch(db);
+      matching.docs.forEach((entry) => batch.delete(entry.ref));
+      await batch.commit();
+      onNotice({ kind: "success", message: `Declined ${invite.groupName}.` });
+    } catch { onNotice({ kind: "error", message: "Could not decline this invite." }); }
+  };
+
+  const visibleInvites = invites.filter((invite) => !groups.some((group) => group.id === invite.groupId));
+  return <>
+    <section className="page-heading dashboard-heading">
+      <div><p className="eyebrow">Welcome back, {profileFor(user).displayName.split(" ")[0]}</p><h1>Your screening rooms</h1><p>Every good movie night starts with a little healthy disagreement.</p></div>
+      <form className="quick-create" onSubmit={createGroup}>
+        <label htmlFor="new-group">Start a new group</label>
+        <div><input id="new-group" value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="e.g. Friday Film Club" maxLength={100} /><button disabled={creating}>{creating ? "Creating…" : "Create"}</button></div>
+      </form>
+    </section>
+    {loading ? <Loading /> : <div className="dashboard-grid">
+      <section className="groups-panel">
+        <div className="section-title"><h2>Your groups</h2><span>{groups.length}</span></div>
+        {groups.length ? <div className="group-grid">{groups.map((group) => <button key={group.id} className="group-card" onClick={() => navigate(`/groups/${group.id}`)}>
+          <span className="group-card-icon">✦</span><span><strong>{group.name}</strong><small>{group.memberIds.length} {group.memberIds.length === 1 ? "member" : "members"}</small></span><i aria-hidden="true">→</i>
+        </button>)}</div> : <Empty title="No groups yet" body="Create a group, invite your friends, and start building your first shared watchlist." />}
+      </section>
+      <aside className="invites-panel">
+        <div className="section-title"><h2>Invitations</h2><span>{visibleInvites.length}</span></div>
+        {visibleInvites.length ? visibleInvites.map((invite) => <article className="invite-card" key={invite.id}><p className="invite-kicker">You’re invited to</p><h3>{invite.groupName}</h3><p>Join the conversation, then help choose the next thing everyone watches.</p><div><button onClick={() => acceptInvite(invite)}>Accept</button><button className="secondary-button" onClick={() => declineInvite(invite)}>Decline</button></div></article>) : <p className="panel-empty">New invitations will be waiting here.</p>}
+      </aside>
+    </div>}
+  </>;
+}
+
+function GroupPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) => void }) {
+  const { groupId = "" } = useParams();
+  const navigate = useNavigate();
+  const [group, setGroup] = useState<Group | null>(null);
+  const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
+  const [hiddenIds, setHiddenIds] = useState<number[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<Invite[]>([]);
+  const [sort, setSort] = useState<"date" | "score">("date");
+  const [rename, setRename] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!db || !groupId) return;
+    const stopGroup = onSnapshot(doc(db, "groups", groupId), (snapshot) => setGroup(snapshot.exists() ? asGroup(snapshot.id, snapshot.data()) : null));
+    const stopRecs = onSnapshot(collection(db, "groups", groupId, "recommendations"), (snapshot) => setRecommendations(snapshot.docs.map((entry) => asRecommendation(entry.data()))));
+    const stopHidden = onSnapshot(collection(db, "users", user.uid, "hiddenItems"), (snapshot) => setHiddenIds(snapshot.docs.map((entry) => Number(entry.id)).filter(Number.isFinite)));
+    const stopInvites = onSnapshot(query(collection(db, "invites"), where("groupId", "==", groupId)), (snapshot) => setPendingInvites(snapshot.docs.map((entry) => asInvite(entry.id, entry.data()))), () => setPendingInvites([]));
+    return () => { stopGroup(); stopRecs(); stopHidden(); stopInvites(); };
+  }, [groupId, user.uid]);
+
+  useEffect(() => { setRename(group?.name || ""); }, [group?.name]);
+
+  const visibleRecommendations = useMemo(() => recommendations.filter((recommendation) => !hiddenIds.includes(recommendation.tmdbId)).sort((a, b) => sort === "score" ? b.netScore - a.netScore || b.addedAtTimestamp - a.addedAtTimestamp : b.addedAtTimestamp - a.addedAtTimestamp), [recommendations, hiddenIds, sort]);
+
+  const castVote = async (recommendation: Recommendation, upvote: boolean) => {
+    if (!db || recommendation.addedBy === user.uid) return;
+    const firestore = db;
+    try {
+      await runTransaction(firestore, async (transaction) => {
+        const reference = doc(firestore, "groups", groupId, "recommendations", String(recommendation.tmdbId));
+        const snapshot = await transaction.get(reference);
+        if (!snapshot.exists()) return;
+        const current = asRecommendation(snapshot.data());
+        const upvoters = new Set(current.upvoters);
+        const downvoters = new Set(current.downvoters);
+        if (upvote) {
+          if (upvoters.has(user.uid)) upvoters.delete(user.uid);
+          else { upvoters.add(user.uid); downvoters.delete(user.uid); }
+        } else if (downvoters.has(user.uid)) {
+          downvoters.delete(user.uid);
+        } else {
+          downvoters.add(user.uid); upvoters.delete(user.uid);
+        }
+        transaction.update(reference, { upvoters: [...upvoters], downvoters: [...downvoters], netScore: upvoters.size - downvoters.size });
+      });
+    } catch { onNotice({ kind: "error", message: "Your vote could not be saved." }); }
+  };
+
+  const hideItem = async (recommendation: Recommendation) => {
+    if (!db) return;
+    try {
+      await setDoc(doc(db, "users", user.uid, "hiddenItems", String(recommendation.tmdbId)), {
+        tmdbId: recommendation.tmdbId, title: recommendation.title, posterPath: recommendation.posterPath, mediaType: recommendation.mediaType, overview: recommendation.overview, hiddenAtTimestamp: Date.now(),
+      });
+      onNotice({ kind: "success", message: `${recommendation.title} is hidden from your lists.` });
+    } catch { onNotice({ kind: "error", message: "Could not hide this title." }); }
+  };
+
+  const deleteRecommendation = async (recommendation: Recommendation) => {
+    if (!db || recommendation.addedBy !== user.uid || !window.confirm(`Remove ${recommendation.title} from this group?`)) return;
+    try { await deleteDoc(doc(db, "groups", groupId, "recommendations", String(recommendation.tmdbId))); }
+    catch { onNotice({ kind: "error", message: "Could not remove this recommendation." }); }
+  };
+
+  const renameGroup = async (event: FormEvent) => {
+    event.preventDefault();
+    const name = rename.trim();
+    if (!db || !name || name === group?.name) return;
+    try {
+      const invites = await getDocs(query(collection(db, "invites"), where("groupId", "==", groupId)));
+      const batch = writeBatch(db);
+      batch.update(doc(db, "groups", groupId), { name });
+      invites.docs.forEach((entry) => batch.update(entry.ref, { groupName: name }));
+      await batch.commit();
+      onNotice({ kind: "success", message: "Group renamed." });
+    } catch { onNotice({ kind: "error", message: "Could not rename this group." }); }
+  };
+
+  const sendInvite = async (event: FormEvent) => {
+    event.preventDefault();
+    const targetEmail = inviteEmail.trim();
+    if (!db || !targetEmail || !group) return;
+    setBusy(true);
+    try {
+      const existing = await getDocs(query(collection(db, "invites"), where("groupId", "==", groupId), where("targetEmail", "==", targetEmail)));
+      if (existing.empty) await addDoc(collection(db, "invites"), { targetEmail, groupId, groupName: group.name, inviterId: user.uid });
+      setInviteEmail("");
+      onNotice({ kind: "success", message: existing.empty ? `Invitation sent to ${targetEmail}.` : "That invitation is already pending." });
+    } catch { onNotice({ kind: "error", message: "Could not send the invitation." }); }
+    finally { setBusy(false); }
+  };
+
+  const revokeInvite = async (invite: Invite) => {
+    if (!db) return;
+    try { await deleteDoc(doc(db, "invites", invite.id)); onNotice({ kind: "success", message: `Revoked the invitation to ${invite.targetEmail}.` }); }
+    catch { onNotice({ kind: "error", message: "Could not revoke that invitation." }); }
+  };
+
+  const leaveGroup = async () => {
+    if (!db || !group || !window.confirm(`Leave ${group.name}?`)) return;
+    const firestore = db;
+    try {
+      const invites = await getDocs(query(collection(firestore, "invites"), where("groupId", "==", groupId)));
+      await runTransaction(firestore, async (transaction) => {
+        const reference = doc(firestore, "groups", groupId);
+        const snapshot = await transaction.get(reference);
+        if (!snapshot.exists()) return;
+        const current = asGroup(snapshot.id, snapshot.data());
+        const remaining = current.memberIds.filter((id) => id !== user.uid);
+        if (current.ownerId === user.uid && remaining.length === 0) {
+          invites.docs.forEach((entry) => transaction.delete(entry.ref));
+          transaction.delete(reference);
+        } else {
+          const change: Record<string, unknown> = { memberIds: remaining, [`memberProfiles.${user.uid}`]: deleteField() };
+          if (current.ownerId === user.uid) change.ownerId = remaining[0];
+          transaction.update(reference, change);
+        }
+      });
+      navigate("/groups");
+    } catch { onNotice({ kind: "error", message: "Could not leave this group." }); }
+  };
+
+  const deleteGroup = async () => {
+    if (!db || !group || group.ownerId !== user.uid || !window.confirm(`Delete ${group.name}? This cannot be undone.`)) return;
+    try {
+      const invites = await getDocs(query(collection(db, "invites"), where("groupId", "==", groupId)));
+      const batch = writeBatch(db);
+      invites.docs.forEach((entry) => batch.delete(entry.ref));
+      batch.delete(doc(db, "groups", groupId));
+      await batch.commit();
+      navigate("/groups");
+    } catch { onNotice({ kind: "error", message: "Could not delete this group." }); }
+  };
+
+  if (group === null) return <section className="not-found"><p className="eyebrow">Screening room unavailable</p><h1>We can’t find this group.</h1><Link to="/groups">Back to your groups</Link></section>;
+  const isOwner = group.ownerId === user.uid;
+  return <>
+    <section className="group-hero">
+      <div><Link className="back-link" to="/groups">← All groups</Link><p className="eyebrow">{group.memberIds.length} {group.memberIds.length === 1 ? "member" : "members"}</p><h1>{group.name}</h1><div className="member-strip">{group.memberIds.map((id) => { const member = group.memberProfiles[id]; return <span key={id} title={member?.displayName || "Group member"}>{member?.photoUrl ? <img src={member.photoUrl} alt="" referrerPolicy="no-referrer" /> : (member?.displayName || "?").slice(0, 1)}</span>; })}</div></div>
+      <Link className="primary-link" to={`/groups/${groupId}/search`}>Find something to watch <span aria-hidden="true">→</span></Link>
+    </section>
+    <div className="group-layout">
+      <section className="watchlist-panel"><div className="list-toolbar"><div><h2>The watchlist</h2><p>{visibleRecommendations.length} title{visibleRecommendations.length === 1 ? "" : "s"} in the running</p></div><label className="select-label">Sort<select value={sort} onChange={(event) => setSort(event.target.value as "date" | "score")}><option value="date">Newest first</option><option value="score">Top voted</option></select></label></div>
+        {visibleRecommendations.length ? <div className="recommendation-list">{visibleRecommendations.map((recommendation) => <article className="recommendation" key={recommendation.tmdbId}>
+          <Link className="poster-link" to={`/title/${recommendation.mediaType}/${recommendation.tmdbId}`}><Poster path={recommendation.posterPath} title={recommendation.title} /></Link>
+          <div className="recommendation-copy"><div className="title-line"><Link to={`/title/${recommendation.mediaType}/${recommendation.tmdbId}`}>{recommendation.title}</Link><span className="type-pill">{recommendation.mediaType === "tv" ? "Series" : "Movie"}</span></div><p>{recommendation.overview || "No overview available yet."}</p><small>Added {formatDate(recommendation.addedAtTimestamp)}</small></div>
+          <div className="vote-box"><button aria-label={`Upvote ${recommendation.title}`} className={recommendation.upvoters.includes(user.uid) ? "active-up" : ""} disabled={recommendation.addedBy === user.uid} onClick={() => castVote(recommendation, true)}>▲</button><strong>{recommendation.netScore > 0 ? "+" : ""}{recommendation.netScore}</strong><button aria-label={`Downvote ${recommendation.title}`} className={recommendation.downvoters.includes(user.uid) ? "active-down" : ""} disabled={recommendation.addedBy === user.uid} onClick={() => castVote(recommendation, false)}>▼</button></div>
+          <div className="recommendation-actions"><button aria-label={`Hide ${recommendation.title}`} onClick={() => hideItem(recommendation)}>◉</button>{recommendation.addedBy === user.uid && <button aria-label={`Remove ${recommendation.title}`} onClick={() => deleteRecommendation(recommendation)}>×</button>}</div>
+        </article>)}</div> : <Empty title="The list is wide open" body="Search TMDB to give your group something to argue enthusiastically about." action={<Link className="primary-link" to={`/groups/${groupId}/search`}>Search titles</Link>} />}
+      </section>
+      <aside className="group-sidebar"><details open><summary>Group details <span>⌄</span></summary><div className="settings-content"><form onSubmit={renameGroup}><label htmlFor="rename-group">Group name</label><div className="inline-form"><input id="rename-group" value={rename} onChange={(event) => setRename(event.target.value)} maxLength={100} /><button>Save</button></div></form><form onSubmit={sendInvite}><label htmlFor="invite-email">Invite by email</label><div className="inline-form"><input id="invite-email" type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="friend@example.com" /><button disabled={busy}>{busy ? "…" : "Invite"}</button></div></form>{pendingInvites.length > 0 && <div className="pending-list"><p>Pending invitations</p>{pendingInvites.map((invite) => <div key={invite.id}><span>{invite.targetEmail}</span><button onClick={() => revokeInvite(invite)}>Revoke</button></div>)}</div>}<div className="danger-zone"><button className="text-button" onClick={leaveGroup}>Leave group</button>{isOwner && <button className="danger-button" onClick={deleteGroup}>Delete group</button>}</div></div></details>
+        <div className="help-card"><span>✦</span><h3>The best pick rises up</h3><p>Upvote what you’re excited about. A downvote keeps the list honest.</p></div>
+      </aside>
+    </div>
+  </>;
+}
+
+function SearchPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) => void }) {
+  const { groupId = "" } = useParams();
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const [results, setResults] = useState<TmdbSearchResult[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const term = search.trim();
+    if (!term) { setResults([]); setError(""); return; }
+    const timer = window.setTimeout(async () => {
+      setLoading(true); setError("");
+      try { setResults(await searchTitles(term)); }
+      catch (issue) { setError(issue instanceof Error ? issue.message : "Search failed."); }
+      finally { setLoading(false); }
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const addTitle = async (result: TmdbSearchResult) => {
+    if (!db || (result.media_type !== "movie" && result.media_type !== "tv")) return;
+    const firestore = db;
+    try {
+      const recommendation: Recommendation = { tmdbId: result.id, mediaType: result.media_type, title: titleOf(result), overview: result.overview || "", posterPath: result.poster_path || "", addedBy: user.uid, netScore: 1, upvoters: [user.uid], downvoters: [], addedAtTimestamp: Date.now() };
+      await runTransaction(firestore, async (transaction) => {
+        const reference = doc(firestore, "groups", groupId, "recommendations", String(result.id));
+        const existing = await transaction.get(reference);
+        if (!existing.exists()) transaction.set(reference, recommendation);
+      });
+      onNotice({ kind: "success", message: `${recommendation.title} is on the list.` });
+      navigate(`/groups/${groupId}`);
+    } catch { onNotice({ kind: "error", message: "Could not add that title." }); }
+  };
+
+  return <section className="search-page"><Link className="back-link" to={`/groups/${groupId}`}>← Back to the watchlist</Link><div className="search-heading"><p className="eyebrow">Add a contender</p><h1>What should you watch?</h1><p>Search movies and series from TMDB, then add one to the group’s list.</p></div><label className="search-field"><span aria-hidden="true">⌕</span><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search a title, series, or movie…" /><button onClick={() => setSearch("")} hidden={!search}>Clear</button></label>
+    {loading && <Loading label="Searching TMDB…" />}{error && <p className="inline-error">{error}</p>}{!loading && search && !error && results.length === 0 && <Empty title="Nothing quite matched" body="Try a title, actor, or a slightly shorter search." />}
+    <div className="search-results">{results.map((result) => <article className="search-result" key={`${result.media_type}-${result.id}`}><Poster path={result.poster_path} title={titleOf(result)} /><div><div className="title-line"><Link to={`/title/${result.media_type}/${result.id}`}>{titleOf(result)}</Link><span className="type-pill">{result.media_type === "tv" ? "Series" : "Movie"}</span></div><p>{result.overview || "No overview available."}</p><small>{result.release_date || result.first_air_date || "Release date unknown"}</small></div><button onClick={() => addTitle(result)}>Add to list <span aria-hidden="true">+</span></button></article>)}</div>
+  </section>;
+}
+
+function TitleDetails() {
+  const { tmdbId = "", mediaType = "" } = useParams();
+  const navigate = useNavigate();
+  const [details, setDetails] = useState<TmdbDetails | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const id = Number(tmdbId);
+  useEffect(() => {
+    if (!Number.isInteger(id)) return;
+    let cancelled = false;
+    void getTitleDetails(id, mediaType)
+      .then((result) => { if (!cancelled) setDetails(result); })
+      .catch((issue: unknown) => { if (!cancelled) setError(issue instanceof Error ? issue.message : "Could not load this title."); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [id, mediaType]);
+  if (!Number.isInteger(id)) return <section className="not-found"><h1>Title unavailable</h1><p>This title is not available.</p></section>;
+  if (loading) return <Loading label="Loading title details…" />;
+  if (!details) return <section className="not-found"><h1>Title unavailable</h1><p>{error}</p></section>;
+  const title = titleOf(details);
+  return <section className="details-page"><button type="button" className="back-link back-button" onClick={() => navigate(-1)}>← Back</button><div className="details-hero"><Poster path={details.poster_path} title={title} size="medium" /><div><span className="type-pill">{mediaType === "tv" ? "Series" : "Movie"}</span><h1>{title}</h1><p className="rating">★ {details.vote_average.toFixed(1)} <small>/ 10 on TMDB</small></p><p>{details.overview || "No overview available."}</p></div></div>{details.credits?.cast?.length ? <section className="cast-section"><h2>Top cast</h2><div className="cast-grid">{details.credits.cast.slice(0, 10).map((person) => <article key={`${person.name}-${person.character || ""}`}><div className="cast-photo">{tmdbImage(person.profile_path, "profile") ? <img src={tmdbImage(person.profile_path, "profile")} alt="" /> : person.name.slice(0, 1)}</div><strong>{person.name}</strong><span>{person.character || "Cast"}</span></article>)}</div></section> : null}</section>;
+}
+
+function HiddenItems({ user, onNotice }: { user: User; onNotice: (notice: Notice) => void }) {
+  const [items, setItems] = useState<HiddenItem[]>([]);
+  useEffect(() => {
+    if (!db) return;
+    return onSnapshot(collection(db, "users", user.uid, "hiddenItems"), (snapshot) => setItems(snapshot.docs.map((entry) => asHiddenItem(entry.data())).sort((a, b) => b.hiddenAtTimestamp - a.hiddenAtTimestamp)), () => onNotice({ kind: "error", message: "Could not load hidden titles." }));
+  }, [user.uid, onNotice]);
+  const unhide = async (item: HiddenItem) => {
+    if (!db) return;
+    try { await deleteDoc(doc(db, "users", user.uid, "hiddenItems", String(item.tmdbId))); onNotice({ kind: "success", message: `${item.title} is back in your lists.` }); }
+    catch { onNotice({ kind: "error", message: "Could not unhide this title." }); }
+  };
+  return <section className="hidden-page"><div className="page-heading"><p className="eyebrow">Your personal cut</p><h1>Hidden titles</h1><p>These won’t appear in any of your groups until you bring them back.</p></div>{items.length ? <div className="hidden-grid">{items.map((item) => <article className="hidden-card" key={item.tmdbId}><Poster path={item.posterPath} title={item.title} /><div><span className="type-pill">{item.mediaType === "tv" ? "Series" : "Movie"}</span><h2>{item.title}</h2><p>{item.overview || "No overview available."}</p><button onClick={() => unhide(item)}>Bring back</button></div></article>)}</div> : <Empty title="Your lists are wide open" body="Anything you hide in a group will appear here, just for you." />}</section>;
+}
+
+function InvitePage({ user }: { user: User }) {
+  return <section className="invite-page"><div className="invite-spotlight">✦</div><p className="eyebrow">You’re invited</p><h1>Your next watchlist is waiting.</h1><p>Sign in with the email address that received the invitation. Once you do, you can accept it from your groups.</p><Link className="primary-link" to="/groups">Open my groups</Link><small>Signed in as {user.email || profileFor(user).displayName}</small></section>;
+}
+
+function Empty({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
+  return <div className="empty-state"><span>✦</span><h2>{title}</h2><p>{body}</p>{action}</div>;
+}
+
+function RouterApp() {
+  const [user, setUser] = useState<User | null>(auth?.currentUser || null);
+  const [ready, setReady] = useState(!firebaseConfigured);
+  const [notice, setNotice] = useState<Notice>(null);
+  useEffect(() => {
+    if (!auth || !db) return;
+    return onAuthStateChanged(auth, (nextUser) => { setUser(nextUser); setReady(true); });
+  }, []);
+  useEffect(() => {
+    if (!user || !db) return;
+    const profile = profileFor(user);
+    void setDoc(doc(db, "users", user.uid), { id: user.uid, email: user.email || "", ...profile }, { merge: true });
+  }, [user]);
+  if (!firebaseConfigured) return <ConnectionRequired />;
+  if (!ready) return <Loading label="Opening Films with Friends…" />;
+  if (!user) return <Login onNotice={setNotice} />;
+  return <AppShell user={user} onNotice={setNotice}><NoticeBanner notice={notice} onDismiss={() => setNotice(null)} /><Routes>
+    <Route path="/login" element={<Navigate to="/groups" replace />} />
+    <Route path="/groups" element={<Dashboard user={user} onNotice={setNotice} />} />
+    <Route path="/groups/:groupId" element={<GroupPage user={user} onNotice={setNotice} />} />
+    <Route path="/groups/:groupId/search" element={<SearchPage user={user} onNotice={setNotice} />} />
+    <Route path="/title/:mediaType/:tmdbId" element={<TitleDetails />} />
+    <Route path="/hidden-items" element={<HiddenItems user={user} onNotice={setNotice} />} />
+    <Route path="/invite" element={<InvitePage user={user} />} />
+    <Route path="*" element={<Navigate to="/groups" replace />} />
+  </Routes></AppShell>;
+}
+
+createRoot(document.getElementById("root")!).render(<StrictMode><BrowserRouter><RouterApp /></BrowserRouter></StrictMode>);

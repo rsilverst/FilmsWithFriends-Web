@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.rsilverst.filmswithfriends",
+      "sha256_cert_fingerprints": [
+        "E1:D3:F6:EB:3A:36:68:62:F5:15:6C:5E:1F:F0:91:DA:DF:B0:C4:11:1C:8D:40:6A:1B:53:DB:39:0C:58:8F:50"
+      ]
+    }
+  }
+]
