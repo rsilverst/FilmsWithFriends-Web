@@ -109,6 +109,10 @@ function formatDate(timestamp: number) {
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(timestamp));
 }
 
+function AppIcon({ className = "" }: { className?: string }) {
+  return <img className={`app-icon ${className}`} src="/fwf-splash-icon.png" alt="" aria-hidden="true" />;
+}
+
 function Loading({ label = "Loading your watchlist…" }: { label?: string }) {
   return <div className="loading"><span className="spinner" aria-hidden="true" />{label}</div>;
 }
@@ -125,9 +129,8 @@ function NoticeBanner({ notice, onDismiss }: { notice: Notice; onDismiss: () => 
 
 function ConnectionRequired() {
   return <main className="auth-shell"><section className="auth-card connection-card">
-    <div className="brand-mark">FWF</div>
-    <p className="eyebrow">Almost there</p>
-    <h1>Connect Films with Friends</h1>
+    <div className="login-app-icon"><AppIcon /></div>
+    <h1>Films With Friends</h1>
     <p>This web client is ready, but it needs the public configuration for the existing Firebase Web app and a browser-specific TMDB key.</p>
     <p className="subtle">Add those values to this project’s local <code>.env</code> file, then restart the app. No data has been created or changed.</p>
   </section></main>;
@@ -149,12 +152,11 @@ function Login({ onNotice }: { onNotice: (notice: Notice) => void }) {
     }
   };
   return <main className="auth-shell"><section className="auth-card">
-    <div className="brand-mark">FWF</div>
-    <p className="eyebrow">Your shared screening room</p>
-    <h1>Choose what to watch together.</h1>
-    <p>Find great movies and shows, share them with friends, then vote until the group has a winner.</p>
+    <div className="login-app-icon"><AppIcon /></div>
+    <h1>Films With Friends</h1>
+    <p>Curate and vote on what to watch<br />next with your favorite people.</p>
     <button className="google-button" onClick={beginSignIn} disabled={busy}>
-      <span className="google-g" aria-hidden="true">G</span>{busy ? "Signing you in…" : "Continue with Google"}
+      {busy ? "Signing in…" : "Continue with Google"}
     </button>
     <p className="subtle">Use the same Google account as your Android or iOS app to see your existing groups.</p>
   </section></main>;
@@ -170,14 +172,14 @@ function AppShell({ user, onNotice, children }: { user: User; onNotice: (notice:
   };
   return <div className="app-shell">
     <header className="topbar">
-      <Link className="wordmark" to="/groups"><span>FWF</span> Films with Friends</Link>
+      <Link className="wordmark" to="/groups"><AppIcon /><span>Films With Friends</span></Link>
       <nav aria-label="Main navigation">
-        <NavLink to="/groups">Groups</NavLink>
-        <NavLink to="/hidden-items">Hidden</NavLink>
+        <NavLink to="/groups">My Groups</NavLink>
+        <NavLink to="/hidden-items">Hidden Items</NavLink>
       </nav>
       <div className="account-menu">
         {profile.photoUrl ? <img src={profile.photoUrl} alt="" referrerPolicy="no-referrer" /> : <span className="avatar-fallback">{profile.displayName.slice(0, 1)}</span>}
-        <button type="button" className="text-button" onClick={handleSignOut}>Sign out</button>
+        <button type="button" className="text-button" onClick={handleSignOut}>Sign Out</button>
       </div>
     </header>
     <main className="page"><NoticeBanner notice={null} onDismiss={() => onNotice(null)} />{children}</main>
@@ -281,22 +283,22 @@ function Dashboard({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
   const visibleInvites = invites.filter((invite) => !groups.some((group) => group.id === invite.groupId));
   return <>
     <section className="page-heading dashboard-heading">
-      <div><p className="eyebrow">Welcome back, {profileFor(user).displayName.split(" ")[0]}</p><h1>Your screening rooms</h1><p>Every good movie night starts with a little healthy disagreement.</p></div>
+      <div><h1>My Groups</h1></div>
       <form className="quick-create" onSubmit={createGroup}>
-        <label htmlFor="new-group">Start a new group</label>
-        <div><input id="new-group" value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="e.g. Friday Film Club" maxLength={100} /><button disabled={creating}>{creating ? "Creating…" : "Create"}</button></div>
+        <label htmlFor="new-group">New Group</label>
+        <div><input id="new-group" value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="Group name" maxLength={100} /><button disabled={creating}>{creating ? "Creating…" : "Create"}</button></div>
       </form>
     </section>
     {loading ? <Loading /> : <div className="dashboard-grid">
       <section className="groups-panel">
-        <div className="section-title"><h2>Your groups</h2><span>{groups.length}</span></div>
+        <div className="section-title"><h2>My Groups</h2></div>
         {groups.length ? <div className="group-grid">{groups.map((group) => <button key={group.id} className="group-card" onClick={() => navigate(`/groups/${group.id}`)}>
-          <span className="group-card-icon">✦</span><span><strong>{group.name}</strong><small>{group.memberIds.length} {group.memberIds.length === 1 ? "member" : "members"}</small></span><i aria-hidden="true">→</i>
-        </button>)}</div> : <Empty title="No groups yet" body="Create a group, invite your friends, and start building your first shared watchlist." />}
+          <span className="group-card-icon" aria-hidden="true" /><span><strong>{group.name}</strong><small>{group.memberIds.length} {group.memberIds.length === 1 ? "member" : "members"}</small></span><i aria-hidden="true">›</i>
+        </button>)}</div> : <Empty title="No Groups Yet" body="Create a group to start curating watchlists and voting on movies with your friends!" action={<button className="primary-link" onClick={() => document.getElementById("new-group")?.focus()}>Create Your First Group</button>} />}
       </section>
       <aside className="invites-panel">
-        <div className="section-title"><h2>Invitations</h2><span>{visibleInvites.length}</span></div>
-        {visibleInvites.length ? visibleInvites.map((invite) => <article className="invite-card" key={invite.id}><p className="invite-kicker">You’re invited to</p><h3>{invite.groupName}</h3><p>Join the conversation, then help choose the next thing everyone watches.</p><div><button onClick={() => acceptInvite(invite)}>Accept</button><button className="secondary-button" onClick={() => declineInvite(invite)}>Decline</button></div></article>) : <p className="panel-empty">New invitations will be waiting here.</p>}
+        <div className="section-title"><h2>Pending Invites</h2></div>
+        {visibleInvites.length ? visibleInvites.map((invite) => <article className="invite-card" key={invite.id}><h3>You’ve been invited!</h3><p>To join group: {invite.groupName}</p><div><button className="secondary-button" onClick={() => declineInvite(invite)}>Decline</button><button onClick={() => acceptInvite(invite)}>Accept</button></div></article>) : <p className="panel-empty">New invitations will appear here.</p>}
       </aside>
     </div>}
   </>;
@@ -441,20 +443,19 @@ function GroupPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
   const isOwner = group.ownerId === user.uid;
   return <>
     <section className="group-hero">
-      <div><Link className="back-link" to="/groups">← All groups</Link><p className="eyebrow">{group.memberIds.length} {group.memberIds.length === 1 ? "member" : "members"}</p><h1>{group.name}</h1><div className="member-strip">{group.memberIds.map((id) => { const member = group.memberProfiles[id]; return <span key={id} title={member?.displayName || "Group member"}>{member?.photoUrl ? <img src={member.photoUrl} alt="" referrerPolicy="no-referrer" /> : (member?.displayName || "?").slice(0, 1)}</span>; })}</div></div>
-      <Link className="primary-link" to={`/groups/${groupId}/search`}>Find something to watch <span aria-hidden="true">→</span></Link>
+      <div><Link className="back-link" to="/groups">← Back</Link><h1>{group.name}</h1><div className="member-strip">{group.memberIds.map((id) => { const member = group.memberProfiles[id]; return <span key={id} title={member?.displayName || "Group member"}>{member?.photoUrl ? <img src={member.photoUrl} alt="" referrerPolicy="no-referrer" /> : (member?.displayName || "?").slice(0, 1)}</span>; })}</div></div>
+      <Link className="primary-link" to={`/groups/${groupId}/search`}><span aria-hidden="true">+</span> Add Recommendation</Link>
     </section>
     <div className="group-layout">
-      <section className="watchlist-panel"><div className="list-toolbar"><div><h2>The watchlist</h2><p>{visibleRecommendations.length} title{visibleRecommendations.length === 1 ? "" : "s"} in the running</p></div><label className="select-label">Sort<select value={sort} onChange={(event) => setSort(event.target.value as "date" | "score")}><option value="date">Newest first</option><option value="score">Top voted</option></select></label></div>
+      <section className="watchlist-panel"><div className="list-toolbar"><div><h2>Recommendations</h2></div><label className="select-label">Sort<select value={sort} onChange={(event) => setSort(event.target.value as "date" | "score")}><option value="date">Latest</option><option value="score">Top Rated</option></select></label></div>
         {visibleRecommendations.length ? <div className="recommendation-list">{visibleRecommendations.map((recommendation) => <article className="recommendation" key={recommendation.tmdbId}>
           <Link className="poster-link" to={`/title/${recommendation.mediaType}/${recommendation.tmdbId}`}><Poster path={recommendation.posterPath} title={recommendation.title} /></Link>
-          <div className="recommendation-copy"><div className="title-line"><Link to={`/title/${recommendation.mediaType}/${recommendation.tmdbId}`}>{recommendation.title}</Link><span className="type-pill">{recommendation.mediaType === "tv" ? "Series" : "Movie"}</span></div><p>{recommendation.overview || "No overview available yet."}</p><small>Added {formatDate(recommendation.addedAtTimestamp)}</small></div>
+          <div className="recommendation-copy"><div className="title-line"><Link to={`/title/${recommendation.mediaType}/${recommendation.tmdbId}`}>{recommendation.title}</Link></div><span className="type-pill">{recommendation.mediaType === "tv" ? "TV" : "Movie"}</span><p>{recommendation.overview || "No overview available."}</p><small>{recommendation.addedBy === user.uid ? "You" : group.memberProfiles[recommendation.addedBy]?.displayName || "Member"} · {formatDate(recommendation.addedAtTimestamp)}</small></div>
           <div className="vote-box"><button aria-label={`Upvote ${recommendation.title}`} className={recommendation.upvoters.includes(user.uid) ? "active-up" : ""} disabled={recommendation.addedBy === user.uid} onClick={() => castVote(recommendation, true)}>▲</button><strong>{recommendation.netScore > 0 ? "+" : ""}{recommendation.netScore}</strong><button aria-label={`Downvote ${recommendation.title}`} className={recommendation.downvoters.includes(user.uid) ? "active-down" : ""} disabled={recommendation.addedBy === user.uid} onClick={() => castVote(recommendation, false)}>▼</button></div>
           <div className="recommendation-actions"><button aria-label={`Hide ${recommendation.title}`} onClick={() => hideItem(recommendation)}>◉</button>{recommendation.addedBy === user.uid && <button aria-label={`Remove ${recommendation.title}`} onClick={() => deleteRecommendation(recommendation)}>×</button>}</div>
-        </article>)}</div> : <Empty title="The list is wide open" body="Search TMDB to give your group something to argue enthusiastically about." action={<Link className="primary-link" to={`/groups/${groupId}/search`}>Search titles</Link>} />}
+        </article>)}</div> : <Empty title="No recommendations yet" body="Add movies or TV shows your group should watch together." action={<Link className="primary-link" to={`/groups/${groupId}/search`}>Add Recommendation</Link>} />}
       </section>
-      <aside className="group-sidebar"><details open><summary>Group details <span>⌄</span></summary><div className="settings-content"><form onSubmit={renameGroup}><label htmlFor="rename-group">Group name</label><div className="inline-form"><input id="rename-group" value={rename} onChange={(event) => setRename(event.target.value)} maxLength={100} /><button>Save</button></div></form><form onSubmit={sendInvite}><label htmlFor="invite-email">Invite by email</label><div className="inline-form"><input id="invite-email" type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="friend@example.com" /><button disabled={busy}>{busy ? "…" : "Invite"}</button></div></form>{pendingInvites.length > 0 && <div className="pending-list"><p>Pending invitations</p>{pendingInvites.map((invite) => <div key={invite.id}><span>{invite.targetEmail}</span><button onClick={() => revokeInvite(invite)}>Revoke</button></div>)}</div>}<div className="danger-zone"><button className="text-button" onClick={leaveGroup}>Leave group</button>{isOwner && <button className="danger-button" onClick={deleteGroup}>Delete group</button>}</div></div></details>
-        <div className="help-card"><span>✦</span><h3>The best pick rises up</h3><p>Upvote what you’re excited about. A downvote keeps the list honest.</p></div>
+      <aside className="group-sidebar"><details open><summary>Group Options <span>⌄</span></summary><div className="settings-content"><form onSubmit={renameGroup}><label htmlFor="rename-group">Group Name</label><div className="inline-form"><input id="rename-group" value={rename} onChange={(event) => setRename(event.target.value)} maxLength={100} /><button>Rename</button></div></form><form onSubmit={sendInvite}><label htmlFor="invite-email">Invite Friend</label><div className="inline-form"><input id="invite-email" type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="Email address" /><button disabled={busy}>{busy ? "…" : "Invite"}</button></div></form>{pendingInvites.length > 0 && <div className="pending-list"><p>Pending Invites ({pendingInvites.length})</p>{pendingInvites.map((invite) => <div key={invite.id}><span>{invite.targetEmail}</span><button onClick={() => revokeInvite(invite)}>Revoke</button></div>)}</div>}<div className="danger-zone"><button className="text-button" onClick={leaveGroup}>Leave Group</button>{isOwner && <button className="danger-button" onClick={deleteGroup}>Delete Group</button>}</div></div></details>
       </aside>
     </div>
   </>;
@@ -495,9 +496,9 @@ function SearchPage({ user, onNotice }: { user: User; onNotice: (notice: Notice)
     } catch { onNotice({ kind: "error", message: "Could not add that title." }); }
   };
 
-  return <section className="search-page"><Link className="back-link" to={`/groups/${groupId}`}>← Back to the watchlist</Link><div className="search-heading"><p className="eyebrow">Add a contender</p><h1>What should you watch?</h1><p>Search movies and series from TMDB, then add one to the group’s list.</p></div><label className="search-field"><span aria-hidden="true">⌕</span><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search a title, series, or movie…" /><button onClick={() => setSearch("")} hidden={!search}>Clear</button></label>
-    {loading && <Loading label="Searching TMDB…" />}{error && <p className="inline-error">{error}</p>}{!loading && search && !error && results.length === 0 && <Empty title="Nothing quite matched" body="Try a title, actor, or a slightly shorter search." />}
-    <div className="search-results">{results.map((result) => <article className="search-result" key={`${result.media_type}-${result.id}`}><Poster path={result.poster_path} title={titleOf(result)} /><div><div className="title-line"><Link to={`/title/${result.media_type}/${result.id}`}>{titleOf(result)}</Link><span className="type-pill">{result.media_type === "tv" ? "Series" : "Movie"}</span></div><p>{result.overview || "No overview available."}</p><small>{result.release_date || result.first_air_date || "Release date unknown"}</small></div><button onClick={() => addTitle(result)}>Add to list <span aria-hidden="true">+</span></button></article>)}</div>
+  return <section className="search-page"><Link className="back-link" to={`/groups/${groupId}`}>← Back</Link><div className="search-heading"><h1>Search TMDB</h1><p>Search for a movie or TV show to add.</p></div><label className="search-field"><span aria-hidden="true">⌕</span><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search for movies or TV shows…" /><button onClick={() => setSearch("")} hidden={!search}>Clear</button></label>
+    {loading && <Loading label="Searching TMDB…" />}{error && <p className="inline-error">{error}</p>}{!loading && search && !error && results.length === 0 && <Empty title="No results found." body="Try another title or a shorter search." />}
+    <div className="search-results">{results.map((result) => <article className="search-result" key={`${result.media_type}-${result.id}`}><Poster path={result.poster_path} title={titleOf(result)} /><div><div className="title-line"><Link to={`/title/${result.media_type}/${result.id}`}>{titleOf(result)}</Link></div><span className="type-pill">{result.media_type === "tv" ? "TV" : "Movie"}</span><p>{result.overview || "No overview available."}</p><small>{result.release_date || result.first_air_date || "Release date unknown"}</small></div><button onClick={() => addTitle(result)}>Add</button></article>)}</div>
   </section>;
 }
 
@@ -521,7 +522,7 @@ function TitleDetails() {
   if (loading) return <Loading label="Loading title details…" />;
   if (!details) return <section className="not-found"><h1>Title unavailable</h1><p>{error}</p></section>;
   const title = titleOf(details);
-  return <section className="details-page"><button type="button" className="back-link back-button" onClick={() => navigate(-1)}>← Back</button><div className="details-hero"><Poster path={details.poster_path} title={title} size="medium" /><div><span className="type-pill">{mediaType === "tv" ? "Series" : "Movie"}</span><h1>{title}</h1><p className="rating">★ {details.vote_average.toFixed(1)} <small>/ 10 on TMDB</small></p><p>{details.overview || "No overview available."}</p></div></div>{details.credits?.cast?.length ? <section className="cast-section"><h2>Top cast</h2><div className="cast-grid">{details.credits.cast.slice(0, 10).map((person) => <article key={`${person.name}-${person.character || ""}`}><div className="cast-photo">{tmdbImage(person.profile_path, "profile") ? <img src={tmdbImage(person.profile_path, "profile")} alt="" /> : person.name.slice(0, 1)}</div><strong>{person.name}</strong><span>{person.character || "Cast"}</span></article>)}</div></section> : null}</section>;
+  return <section className="details-page"><button type="button" className="back-link back-button" onClick={() => navigate(-1)}>← Back</button><div className="details-hero"><Poster path={details.poster_path} title={title} size="medium" /><div><h1>{title}</h1><p className="rating">★ {details.vote_average.toFixed(1)} <small>/ 10</small></p></div></div><section className="overview-section"><h2>Overview</h2><p>{details.overview || "No overview available."}</p></section>{details.credits?.cast?.length ? <section className="cast-section"><h2>Top Cast</h2><div className="cast-grid">{details.credits.cast.slice(0, 10).map((person) => <article key={`${person.name}-${person.character || ""}`}><div className="cast-photo">{tmdbImage(person.profile_path, "profile") ? <img src={tmdbImage(person.profile_path, "profile")} alt="" /> : person.name.slice(0, 1)}</div><strong>{person.name}</strong><span>{person.character || ""}</span></article>)}</div></section> : null}</section>;
 }
 
 function HiddenItems({ user, onNotice }: { user: User; onNotice: (notice: Notice) => void }) {
@@ -535,7 +536,7 @@ function HiddenItems({ user, onNotice }: { user: User; onNotice: (notice: Notice
     try { await deleteDoc(doc(db, "users", user.uid, "hiddenItems", String(item.tmdbId))); onNotice({ kind: "success", message: `${item.title} is back in your lists.` }); }
     catch { onNotice({ kind: "error", message: "Could not unhide this title." }); }
   };
-  return <section className="hidden-page"><div className="page-heading"><p className="eyebrow">Your personal cut</p><h1>Hidden titles</h1><p>These won’t appear in any of your groups until you bring them back.</p></div>{items.length ? <div className="hidden-grid">{items.map((item) => <article className="hidden-card" key={item.tmdbId}><Poster path={item.posterPath} title={item.title} /><div><span className="type-pill">{item.mediaType === "tv" ? "Series" : "Movie"}</span><h2>{item.title}</h2><p>{item.overview || "No overview available."}</p><button onClick={() => unhide(item)}>Bring back</button></div></article>)}</div> : <Empty title="Your lists are wide open" body="Anything you hide in a group will appear here, just for you." />}</section>;
+  return <section className="hidden-page"><div className="page-heading"><h1>Hidden Items</h1></div>{items.length ? <div className="hidden-grid">{items.map((item) => <article className="hidden-card" key={item.tmdbId}><Poster path={item.posterPath} title={item.title} /><div><h2>{item.title}</h2><span className="type-pill">{item.mediaType === "tv" ? "TV" : "Movie"}</span><p>{item.overview || ""}</p><button aria-label={`Unhide ${item.title}`} onClick={() => unhide(item)}>◉</button></div></article>)}</div> : <Empty title="No hidden items" body="Items you’ve hidden from your group watchlists will appear here. You can always unhide them later." />}</section>;
 }
 
 function InvitePage({ user }: { user: User }) {
@@ -543,7 +544,7 @@ function InvitePage({ user }: { user: User }) {
 }
 
 function Empty({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
-  return <div className="empty-state"><span>✦</span><h2>{title}</h2><p>{body}</p>{action}</div>;
+  return <div className="empty-state"><div className="empty-icon"><AppIcon /></div><h2>{title}</h2><p>{body}</p>{action}</div>;
 }
 
 function RouterApp() {
