@@ -34,6 +34,15 @@ import {
 } from "firebase/firestore";
 import { auth, db, firebaseConfigured } from "./firebase";
 import { getTitleDetails, searchTitles, tmdbImage } from "./tmdb";
+import {
+  persistWatchRegion,
+  preferredWatchRegion,
+  providersForRegion,
+  regionDisplayName,
+  regionOptions,
+  type ProviderAvailability,
+  type WatchOffer,
+} from "./watch-providers";
 import type {
   Group,
   HiddenItem,
@@ -522,7 +531,60 @@ function TitleDetails() {
   if (loading) return <Loading label="Loading title details…" />;
   if (!details) return <section className="not-found"><h1>Title unavailable</h1><p>{error}</p></section>;
   const title = titleOf(details);
-  return <section className="details-page"><button type="button" className="back-link back-button" onClick={() => navigate(-1)}>← Back</button><div className="details-hero"><Poster path={details.poster_path} title={title} size="medium" /><div><h1>{title}</h1><p className="rating">★ {details.vote_average.toFixed(1)} <small>/ 10</small></p></div></div><section className="overview-section"><h2>Overview</h2><p>{details.overview || "No overview available."}</p></section>{details.credits?.cast?.length ? <section className="cast-section"><h2>Top Cast</h2><div className="cast-grid">{details.credits.cast.slice(0, 10).map((person) => <article key={`${person.name}-${person.character || ""}`}><div className="cast-photo">{tmdbImage(person.profile_path, "profile") ? <img src={tmdbImage(person.profile_path, "profile")} alt="" /> : person.name.slice(0, 1)}</div><strong>{person.name}</strong><span>{person.character || ""}</span></article>)}</div></section> : null}</section>;
+  return <section className="details-page"><button type="button" className="back-link back-button" onClick={() => navigate(-1)}>← Back</button><div className="details-hero"><Poster path={details.poster_path} title={title} size="medium" /><div><h1>{title}</h1><p className="rating">★ {details.vote_average.toFixed(1)} <small>/ 10</small></p></div></div><section className="overview-section"><h2>Overview</h2><p>{details.overview || "No overview available."}</p></section><WatchProvidersSection watchProviders={details["watch/providers"]} />{details.credits?.cast?.length ? <section className="cast-section"><h2>Top Cast</h2><div className="cast-grid">{details.credits.cast.slice(0, 10).map((person) => <article key={`${person.name}-${person.character || ""}`}><div className="cast-photo">{tmdbImage(person.profile_path, "profile") ? <img src={tmdbImage(person.profile_path, "profile")} alt="" /> : person.name.slice(0, 1)}</div><strong>{person.name}</strong><span>{person.character || ""}</span></article>)}</div></section> : null}</section>;
+}
+
+function WatchProvidersSection({ watchProviders }: { watchProviders: TmdbDetails["watch/providers"] }) {
+  const [region, setRegion] = useState(preferredWatchRegion);
+  const [showRegionPicker, setShowRegionPicker] = useState(false);
+  const hasProviderData = Object.keys(watchProviders?.results ?? {}).length > 0;
+  const regional = useMemo(() => providersForRegion(watchProviders, region), [watchProviders, region]);
+  const options = useMemo(() => regionOptions(watchProviders, region), [watchProviders, region]);
+
+  if (!hasProviderData) return null;
+  const selectRegion = (nextRegion: string) => {
+    setRegion(persistWatchRegion(nextRegion));
+    setShowRegionPicker(false);
+  };
+
+  return <section className="watch-providers-section" aria-labelledby="watch-providers-heading">
+    <div className="watch-providers-heading">
+      <h2 id="watch-providers-heading">Where to Watch</h2>
+      <button type="button" className="region-button" onClick={() => setShowRegionPicker(true)} aria-haspopup="dialog" aria-expanded={showRegionPicker}>
+        {regionDisplayName(regional.region)} <span aria-hidden="true">▾</span>
+      </button>
+    </div>
+    {regional.providers.length ? <div className="provider-list">{regional.providers.map((provider) => <ProviderRow key={provider.providerId} provider={provider} />)}</div> : <p className="provider-empty">Not available on any service in {regionDisplayName(regional.region)}.</p>}
+    <p className="justwatch-attribution">Streaming data provided by JustWatch{regional.justWatchLink ? <><span aria-hidden="true"> · </span><a href={regional.justWatchLink} target="_blank" rel="noreferrer">View</a></> : null}</p>
+    {showRegionPicker ? <RegionPicker options={options} selected={regional.region} onSelect={selectRegion} onDismiss={() => setShowRegionPicker(false)} /> : null}
+  </section>;
+}
+
+function ProviderRow({ provider }: { provider: ProviderAvailability }) {
+  const logo = tmdbImage(provider.logoPath, "provider");
+  return <article className="provider-row">
+    <div className="provider-logo" aria-hidden="true">{logo ? <img src={logo} alt="" /> : provider.name.slice(0, 1).toUpperCase()}</div>
+    <div><h3>{provider.name}</h3><div className="offer-pills">{provider.offers.map((offer) => <OfferPill key={offer} offer={offer} />)}</div></div>
+  </article>;
+}
+
+function OfferPill({ offer }: { offer: WatchOffer }) {
+  const className = offer === "Subscription" ? "subscription" : offer === "Free" || offer === "Free with ads" ? "free" : offer === "Rent" ? "rent" : "buy";
+  return <span className={`offer-pill ${className}`}>{offer}</span>;
+}
+
+function RegionPicker({ options, selected, onSelect, onDismiss }: { options: string[]; selected: string; onSelect: (region: string) => void; onDismiss: () => void }) {
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") onDismiss(); };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [onDismiss]);
+  return <div className="region-picker-backdrop" role="presentation" onClick={onDismiss}>
+    <section className="region-picker" role="dialog" aria-modal="true" aria-labelledby="region-picker-title" onClick={(event) => event.stopPropagation()}>
+      <div className="region-picker-title"><h2 id="region-picker-title">Region</h2><button type="button" aria-label="Close region picker" onClick={onDismiss}>×</button></div>
+      <div className="region-options" role="listbox" aria-label="Available regions">{options.map((region) => <button key={region} type="button" role="option" aria-selected={region === selected} onClick={() => onSelect(region)}>{regionDisplayName(region)}{region === selected ? <span aria-label="Selected">✓</span> : null}</button>)}</div>
+    </section>
+  </div>;
 }
 
 function HiddenItems({ user, onNotice }: { user: User; onNotice: (notice: Notice) => void }) {

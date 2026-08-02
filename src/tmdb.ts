@@ -31,11 +31,13 @@ export async function searchTitles(query: string) {
 
 export function getTitleDetails(id: number, mediaType: string) {
   const endpoint = mediaType === "movie" ? `/movie/${id}` : `/tv/${id}`;
-  return request<TmdbDetails>(endpoint, { append_to_response: "credits" });
+  // Streaming availability is included in this existing details response. TMDB
+  // exposes it under the literal response key "watch/providers".
+  return request<TmdbDetails>(endpoint, { append_to_response: "credits,watch/providers" });
 }
 
-export function tmdbImage(path: string | undefined, size: "small" | "medium" | "profile" = "small") {
+export function tmdbImage(path: string | undefined, size: "small" | "medium" | "profile" | "provider" = "small") {
   if (!path) return undefined;
-  const widths = { small: "w185", medium: "w342", profile: "w185" };
+  const widths = { small: "w185", medium: "w342", profile: "w185", provider: "w92" };
   return `https://image.tmdb.org/t/p/${widths[size]}${path}`;
 }

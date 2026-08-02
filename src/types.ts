@@ -68,4 +68,25 @@ export interface TmdbDetails {
       profile_path?: string;
     }>;
   };
+  "watch/providers"?: TmdbWatchProviders;
+}
+
+export interface TmdbWatchProviders {
+  results?: Record<string, TmdbRegionProviders>;
+}
+
+export interface TmdbRegionProviders {
+  link?: string;
+  flatrate?: TmdbWatchProvider[];
+  free?: TmdbWatchProvider[];
+  ads?: TmdbWatchProvider[];
+  rent?: TmdbWatchProvider[];
+  buy?: TmdbWatchProvider[];
+}
+
+export interface TmdbWatchProvider {
+  provider_id: number;
+  provider_name: string;
+  logo_path?: string;
+  display_priority?: number;
 }
