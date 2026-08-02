@@ -140,8 +140,8 @@ a { color: inherit; }
 .list-toolbar p { margin: 3px 0 0; color: var(--on-variant); font-size: 12px; }
 .select-label { display: flex; align-items: center; gap: 7px; color: var(--on-variant); font-size: 12px; font-weight: 500; }
 .select-label select { min-height: 36px; padding: 0 26px 0 9px; color: var(--on-surface); background: var(--surface-variant); border: 0; border-radius: 8px; font-size: 12px; font-weight: 600; }
-.recommendation { display: grid; grid-template-columns: 64px minmax(0, 1fr) 38px 24px; gap: 12px; align-items: center; padding: 10px 12px; background: var(--surface); border-radius: 12px; }
-.poster-link { align-self: stretch; }
+.recommendation { display: grid; grid-template-columns: 64px minmax(0, 1fr) 38px; gap: 8px 12px; align-items: center; padding: 10px 12px; background: var(--surface); border-radius: 12px; }
+.poster-link { grid-row: 1 / span 2; align-self: start; }
 .poster { display: block; width: 100%; height: 96px; object-fit: cover; background: var(--surface-variant); border-radius: 8px; }
 .poster-fallback { display: grid; place-items: center; color: var(--on-variant); font-size: 11px; font-weight: 700; }
 .title-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
@@ -151,13 +151,18 @@ a { color: inherit; }
 .recommendation-copy p { display: -webkit-box; margin: 6px 0 4px; overflow: hidden; color: var(--on-variant); font-size: 12px; line-height: 1.45; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .recommendation-copy small, .search-result small { color: color-mix(in srgb, var(--on-variant) 75%, transparent); font-size: 11px; }
 .vote-box { display: grid; justify-items: center; }
-.vote-box button, .recommendation-actions button { display: grid; width: 32px; height: 30px; place-items: center; color: var(--on-variant); background: transparent; border: 0; border-radius: 50%; font-size: 15px; }
-.vote-box button:hover, .recommendation-actions button:hover { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.vote-box button { display: grid; width: 32px; height: 30px; place-items: center; color: var(--on-variant); background: transparent; border: 0; border-radius: 50%; font-size: 15px; }
+.vote-box button:hover { background: color-mix(in srgb, var(--primary) 12%, transparent); }
 .vote-box button.active-up, .vote-box strong.positive { color: var(--primary); }
 .vote-box button.active-down { color: var(--error); }
 .vote-box strong { color: var(--on-variant); font-size: 12px; font-weight: 700; }
 .vote-box strong::first-letter { color: inherit; }
-.recommendation-actions { display: grid; gap: 2px; }
+.recommendation-actions { display: flex; grid-column: 2 / 4; grid-row: 2; align-items: center; gap: 6px; }
+.recommendation-actions button { min-height: 28px; padding: 0 9px; background: transparent; border: 0; border-radius: 7px; font-size: 12px; font-weight: 600; }
+.recommendation-actions button:hover { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.hide-action { color: var(--primary); }
+.remove-action { color: var(--error); }
+.remove-action:hover { background: color-mix(in srgb, var(--error) 12%, transparent) !important; }
 .group-sidebar { display: grid; align-content: start; gap: 14px; }
 .group-sidebar details { overflow: hidden; background: var(--surface); border-radius: 12px; }
 .group-sidebar summary { display: flex; align-items: center; justify-content: space-between; padding: 15px 16px; color: var(--on-surface); cursor: pointer; font-size: 16px; font-weight: 600; list-style: none; }
@@ -252,7 +257,8 @@ a { color: inherit; }
   .group-hero .primary-link { align-self: start; }
   .recommendation { grid-template-columns: 56px minmax(0, 1fr) 36px; gap: 10px; }
   .recommendation .poster { height: 84px; }
-  .recommendation-actions { display: none; }
+  .recommendation-actions { gap: 4px; }
+  .recommendation-actions button { min-height: 26px; padding: 0 7px; font-size: 11px; }
   .title-line > a { font-size: 14px; }
   .recommendation-copy p { -webkit-line-clamp: 1; }
   .search-result { grid-template-columns: 60px minmax(0, 1fr); }
