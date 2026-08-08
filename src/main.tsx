@@ -20,6 +20,7 @@ import {
 import {
   addDoc,
   collection,
+  collectionGroup,
   deleteDoc,
   deleteField,
   doc,
@@ -216,7 +217,7 @@ function Dashboard({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
   useEffect(() => {
     if (!db) return;
     const groupQuery = query(collection(db, "groups"), where("memberIds", "array-contains", user.uid));
-    const inviteQuery = query(collection(db, "invites"), where("targetEmail", "==", user.email || ""));
+    const inviteQuery = query(collectionGroup(db, "invites"), where("targetEmail", "==", user.email || ""));
     const stopGroups = onSnapshot(groupQuery, (snapshot) => {
       setGroups(snapshot.docs.map((entry) => asGroup(entry.id, entry.data())));
       setLoading(false);
@@ -264,7 +265,7 @@ function Dashboard({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
     if (!db) return;
     const firestore = db;
     try {
-      const matching = await getDocs(query(collection(firestore, "invites"), where("groupId", "==", invite.groupId), where("targetEmail", "==", invite.targetEmail)));
+      const matching = await getDocs(query(collection(firestore, "groups", invite.groupId, "invites"), where("targetEmail", "==", invite.targetEmail)));
       await runTransaction(firestore, async (transaction) => {
         const groupRef = doc(firestore, "groups", invite.groupId);
         const groupSnapshot = await transaction.get(groupRef);
@@ -285,7 +286,7 @@ function Dashboard({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
   const declineInvite = async (invite: Invite) => {
     if (!db) return;
     try {
-      const matching = await getDocs(query(collection(db, "invites"), where("groupId", "==", invite.groupId), where("targetEmail", "==", invite.targetEmail)));
+      const matching = await getDocs(query(collection(db, "groups", invite.groupId, "invites"), where("targetEmail", "==", invite.targetEmail)));
       const batch = writeBatch(db);
       matching.docs.forEach((entry) => batch.delete(entry.ref));
       await batch.commit();
@@ -334,7 +335,7 @@ function GroupPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
     const stopGroup = onSnapshot(doc(db, "groups", groupId), (snapshot) => setGroup(snapshot.exists() ? asGroup(snapshot.id, snapshot.data()) : null));
     const stopRecs = onSnapshot(collection(db, "groups", groupId, "recommendations"), (snapshot) => setRecommendations(snapshot.docs.map((entry) => asRecommendation(entry.data()))));
     const stopHidden = onSnapshot(collection(db, "users", user.uid, "hiddenItems"), (snapshot) => setHiddenIds(snapshot.docs.map((entry) => Number(entry.id)).filter(Number.isFinite)));
-    const stopInvites = onSnapshot(query(collection(db, "invites"), where("groupId", "==", groupId)), (snapshot) => setPendingInvites(snapshot.docs.map((entry) => asInvite(entry.id, entry.data()))), () => setPendingInvites([]));
+    const stopInvites = onSnapshot(collection(db, "groups", groupId, "invites"), (snapshot) => setPendingInvites(snapshot.docs.map((entry) => asInvite(entry.id, entry.data()))), () => setPendingInvites([]));
     return () => { stopGroup(); stopRecs(); stopHidden(); stopInvites(); };
   }, [groupId, user.uid]);
 
@@ -387,7 +388,7 @@ function GroupPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
     const name = rename.trim();
     if (!db || !name || name === group?.name) return;
     try {
-      const invites = await getDocs(query(collection(db, "invites"), where("groupId", "==", groupId)));
+      const invites = await getDocs(collection(db, "groups", groupId, "invites"));
       const batch = writeBatch(db);
       batch.update(doc(db, "groups", groupId), { name });
       invites.docs.forEach((entry) => batch.update(entry.ref, { groupName: name }));
@@ -410,8 +411,10 @@ function GroupPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
     if (!db || !targetEmail || !group) return;
     setBusy(true);
     try {
-      const existing = await getDocs(query(collection(db, "invites"), where("groupId", "==", groupId), where("targetEmail", "==", targetEmail)));
-      if (existing.empty) await addDoc(collection(db, "invites"), { targetEmail, groupId, groupName: group.name, inviterId: user.uid });
+      const existing = await getDocs(query(collection(db, "groups", groupId, "invites"), where("targetEmail", "==", targetEmail)));
+      // groupId stays on the doc even though the path now carries it: the
+      // dashboard and accept flow read it, and the rules enforce field == path.
+      if (existing.empty) await addDoc(collection(db, "groups", groupId, "invites"), { targetEmail, groupId, groupName: group.name, inviterId: user.uid });
       setInviteEmail("");
       onNotice({ kind: "success", message: existing.empty ? `Invitation sent to ${targetEmail}.` : "That invitation is already pending." });
     } catch { onNotice({ kind: "error", message: "Could not send the invitation." }); }
@@ -420,7 +423,7 @@ function GroupPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
 
   const revokeInvite = async (invite: Invite) => {
     if (!db) return;
-    try { await deleteDoc(doc(db, "invites", invite.id)); onNotice({ kind: "success", message: `Revoked the invitation to ${invite.targetEmail}.` }); }
+    try { await deleteDoc(doc(db, "groups", invite.groupId, "invites", invite.id)); onNotice({ kind: "success", message: `Revoked the invitation to ${invite.targetEmail}.` }); }
     catch { onNotice({ kind: "error", message: "Could not revoke that invitation." }); }
   };
 
@@ -428,7 +431,7 @@ function GroupPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
     if (!db || !group || !window.confirm(`Leave ${group.name}?`)) return;
     const firestore = db;
     try {
-      const invites = await getDocs(query(collection(firestore, "invites"), where("groupId", "==", groupId)));
+      const invites = await getDocs(collection(firestore, "groups", groupId, "invites"));
       await runTransaction(firestore, async (transaction) => {
         const reference = doc(firestore, "groups", groupId);
         const snapshot = await transaction.get(reference);
@@ -451,7 +454,7 @@ function GroupPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
   const deleteGroup = async () => {
     if (!db || !group || group.ownerId !== user.uid || !window.confirm(`Delete ${group.name}? This cannot be undone.`)) return;
     try {
-      const invites = await getDocs(query(collection(db, "invites"), where("groupId", "==", groupId)));
+      const invites = await getDocs(collection(db, "groups", groupId, "invites"));
       const batch = writeBatch(db);
       invites.docs.forEach((entry) => batch.delete(entry.ref));
       batch.delete(doc(db, "groups", groupId));
