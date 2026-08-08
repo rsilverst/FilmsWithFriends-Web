@@ -398,7 +398,15 @@ function GroupPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
 
   const sendInvite = async (event: FormEvent) => {
     event.preventDefault();
-    const targetEmail = inviteEmail.trim();
+    // Normalized before it is used for anything (#52). targetEmail is compared for
+    // exact equality by the recipient's dashboard query above and by the delete rule
+    // (`targetEmail == request.auth.token.email`), both of which see Google's
+    // trimmed, lowercase token email — so a stray space or one capital letter stored
+    // an invite its recipient could neither see nor dismiss, while the Cloud Function
+    // still emailed them about it. This const feeds the dedupe query, the written
+    // doc, and the confirmation copy, so normalizing it here covers all three.
+    // Existing documents are NOT repaired by this; see ISSUE_52_EMAIL_CASING_HANDOFF.md.
+    const targetEmail = inviteEmail.trim().toLowerCase();
     if (!db || !targetEmail || !group) return;
     setBusy(true);
     try {
