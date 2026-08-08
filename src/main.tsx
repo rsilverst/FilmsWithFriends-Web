@@ -187,8 +187,12 @@ function AppShell({ user, onNotice, children }: { user: User; onNotice: (notice:
         <NavLink to="/hidden-items">Hidden Items</NavLink>
       </nav>
       <div className="account-menu">
-        {profile.photoUrl ? <img src={profile.photoUrl} alt="" referrerPolicy="no-referrer" /> : <span className="avatar-fallback">{profile.displayName.slice(0, 1)}</span>}
-        <button type="button" className="text-button" onClick={handleSignOut}>Sign Out</button>
+        <span className="account-avatar" aria-hidden="true">{profile.photoUrl ? <img src={profile.photoUrl} alt="" referrerPolicy="no-referrer" /> : <span className="avatar-fallback">{profile.displayName.slice(0, 1)}</span>}</span>
+        <details className="account-dropdown">
+          <summary aria-label="Open account menu">{profile.photoUrl ? <img src={profile.photoUrl} alt="" referrerPolicy="no-referrer" /> : <span className="avatar-fallback">{profile.displayName.slice(0, 1)}</span>}</summary>
+          <div className="account-dropdown-menu"><button type="button" className="text-button" onClick={handleSignOut}>Sign Out</button></div>
+        </details>
+        <button type="button" className="text-button account-sign-out" onClick={handleSignOut}>Sign Out</button>
       </div>
     </header>
     <main className="page"><NoticeBanner notice={null} onDismiss={() => onNotice(null)} />{children}</main>

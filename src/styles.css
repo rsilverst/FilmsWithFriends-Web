@@ -62,8 +62,14 @@ a { color: inherit; }
 .topbar nav a { color: var(--on-variant); font-size: 14px; font-weight: 500; text-decoration: none; }
 .topbar nav a.active, .topbar nav a:hover { color: var(--primary); }
 .account-menu { display: flex; align-items: center; gap: 10px; margin-left: auto; }
-.account-menu img, .avatar-fallback { width: 30px; height: 30px; border: 1px solid var(--outline); border-radius: 50%; object-fit: cover; }
+.account-avatar, .account-dropdown summary { display: grid; width: 30px; height: 30px; place-items: center; }
+.account-avatar img, .account-dropdown img, .avatar-fallback { width: 30px; height: 30px; border: 1px solid var(--outline); border-radius: 50%; object-fit: cover; }
 .avatar-fallback { display: grid; place-items: center; color: var(--on-primary); background: var(--primary); font-size: 12px; font-weight: 700; }
+.account-dropdown { position: relative; display: none; }
+.account-dropdown summary { cursor: pointer; list-style: none; }
+.account-dropdown summary::-webkit-details-marker { display: none; }
+.account-dropdown-menu { position: absolute; top: calc(100% + 8px); right: 0; min-width: 104px; padding: 4px; background: var(--surface); border: 1px solid var(--outline); border-radius: 10px; box-shadow: 0 8px 20px rgba(0, 0, 0, .24); }
+.account-dropdown-menu .text-button { width: 100%; text-align: left; }
 .text-button { padding: 7px 9px; color: var(--primary); background: transparent; border: 0; border-radius: 8px; font-size: 13px; font-weight: 600; }
 .text-button:hover { background: color-mix(in srgb, var(--primary) 12%, transparent); }
 
@@ -276,7 +282,9 @@ a { color: inherit; }
   .wordmark span { display: none; }
   .topbar nav { gap: 14px; }
   .topbar nav a, .account-menu .text-button { font-size: 12px; }
-  .account-menu img, .avatar-fallback { display: none; }
+  .account-avatar, .account-sign-out { display: none; }
+  .account-dropdown { display: block; }
+  .account-dropdown summary { width: 40px; height: 40px; }
   .page, .site-footer { width: min(100% - 32px, 1120px); }
   .page { padding-top: 24px; }
   .dashboard-heading, .group-hero { align-items: stretch; flex-direction: column; }
