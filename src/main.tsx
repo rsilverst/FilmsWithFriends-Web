@@ -9,6 +9,7 @@ import {
   Routes,
   useNavigate,
   useParams,
+  useSearchParams,
 } from "react-router-dom";
 import {
   GoogleAuthProvider,
@@ -34,7 +35,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { auth, db, firebaseConfigured } from "./firebase";
-import { getTitleDetails, searchTitles, tmdbImage } from "./tmdb";
+import { getTitleDetails, searchTitles, tmdbImage, trendingTitles } from "./tmdb";
 import {
   persistWatchRegion,
   preferredWatchRegion,
@@ -505,6 +506,18 @@ function SearchPage({ user, onNotice }: { user: User; onNotice: (notice: Notice)
     return () => window.clearTimeout(timer);
   }, [search]);
 
+  // Trending fills the idle screen (#59). Fetched once — the list is stable for a
+  // week — and treated as decoration: a failure leaves it empty and the idle prompt
+  // stands, rather than reporting an error for a request the user never made.
+  const [trending, setTrending] = useState<TmdbSearchResult[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    void trendingTitles()
+      .then((results) => { if (!cancelled) setTrending(results); })
+      .catch(() => { if (!cancelled) setTrending([]); });
+    return () => { cancelled = true; };
+  }, []);
+
   const addTitle = async (result: TmdbSearchResult) => {
     if (!db || (result.media_type !== "movie" && result.media_type !== "tv")) return;
     const firestore = db;
@@ -521,18 +534,60 @@ function SearchPage({ user, onNotice }: { user: User; onNotice: (notice: Notice)
   };
 
   return <section className="search-page"><Link className="back-link" to={`/groups/${groupId}`}>← Back</Link><div className="search-heading"><h1>Search TMDB</h1><p>Search for a movie or TV show to add.</p></div><label className="search-field"><span aria-hidden="true">⌕</span><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search for movies or TV shows…" /><button onClick={() => setSearch("")} hidden={!search}>Clear</button></label>
-    {loading && <Loading label="Searching TMDB…" />}{error && <p className="inline-error">{error}</p>}{!loading && search && !error && results.length === 0 && <Empty title="No results found." body="Try another title or a shorter search." />}
-    <div className="search-results">{results.map((result) => <article className="search-result" key={`${result.media_type}-${result.id}`}><Poster path={result.poster_path} title={titleOf(result)} /><div><div className="title-line"><Link to={`/title/${result.media_type}/${result.id}`}>{titleOf(result)}</Link></div><span className="type-pill">{result.media_type === "tv" ? "TV" : "Movie"}</span><p>{result.overview || "No overview available."}</p><small>{result.release_date || result.first_air_date || "Release date unknown"}</small></div><button onClick={() => addTitle(result)}>Add</button></article>)}</div>
+    {loading && <Loading label="Searching TMDB…" />}{error && <p className="inline-error">{error}</p>}{!loading && search && !error && results.length === 0 && <Empty title={`No results for "${search}"`} body="Check the spelling, or try a shorter or different title." />}
+    {!search && !loading && trending.length > 0 && <section className="trending"><h2>Trending this week</h2><div className="trending-grid">{trending.map((result) => <Link className="trending-card" key={`${result.media_type}-${result.id}`} to={`/title/${result.media_type}/${result.id}?groupId=${groupId}`}>{tmdbImage(result.poster_path, "medium") ? <img src={tmdbImage(result.poster_path, "medium")} alt="" /> : <span className="trending-fallback" aria-hidden="true">FWF</span>}<strong>{titleOf(result)}</strong><span>{result.media_type === "tv" ? "TV" : "Movie"}</span></Link>)}</div></section>}
+    <div className="search-results">{results.map((result) => <article className="search-result" key={`${result.media_type}-${result.id}`}><Poster path={result.poster_path} title={titleOf(result)} /><div><div className="title-line"><Link to={`/title/${result.media_type}/${result.id}?groupId=${groupId}`}>{titleOf(result)}</Link></div><span className="type-pill">{result.media_type === "tv" ? "TV" : "Movie"}</span><p>{result.overview || "No overview available."}</p><small>{result.release_date || result.first_air_date || "Release date unknown"}</small></div><button onClick={() => addTitle(result)}>Add</button></article>)}</div>
   </section>;
 }
 
-function TitleDetails() {
+function TitleDetails({ user, onNotice }: { user: User; onNotice: (notice: Notice) => void }) {
   const { tmdbId = "", mediaType = "" } = useParams();
   const navigate = useNavigate();
   const [details, setDetails] = useState<TmdbDetails | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const id = Number(tmdbId);
+
+  // Present when this title was opened as an add-candidate from search or trending;
+  // absent when opened from the group list, where it is already on the list and
+  // there is nothing to add it to (#59). Mirrors the optional nav argument the
+  // Android and iOS clients carry for the same purpose.
+  const [searchParams] = useSearchParams();
+  const candidateGroupId = searchParams.get("groupId");
+  const [adding, setAdding] = useState(false);
+  const [alreadyInGroup, setAlreadyInGroup] = useState(false);
+
+  // Live rather than one-shot: someone else in the group can add this title while
+  // you are reading about it, and the button should stop offering a duplicate.
+  useEffect(() => {
+    if (!db || !candidateGroupId || !Number.isInteger(id)) return;
+    return onSnapshot(
+      doc(db, "groups", candidateGroupId, "recommendations", String(id)),
+      (snapshot) => setAlreadyInGroup(snapshot.exists()),
+      () => setAlreadyInGroup(false),
+    );
+  }, [candidateGroupId, id]);
+
+  const addToGroup = async () => {
+    if (!db || !candidateGroupId || !details) return;
+    if (mediaType !== "movie" && mediaType !== "tv") return;
+    const firestore = db;
+    setAdding(true);
+    try {
+      const recommendation: Recommendation = { tmdbId: details.id, mediaType, title: titleOf(details), overview: details.overview || "", posterPath: details.poster_path || "", addedBy: user.uid, netScore: 1, upvoters: [user.uid], downvoters: [], addedAtTimestamp: Date.now() };
+      await runTransaction(firestore, async (transaction) => {
+        const reference = doc(firestore, "groups", candidateGroupId, "recommendations", String(details.id));
+        const existing = await transaction.get(reference);
+        if (!existing.exists()) transaction.set(reference, recommendation);
+      });
+      onNotice({ kind: "success", message: `${recommendation.title} is on the list.` });
+      navigate(`/groups/${candidateGroupId}`);
+    } catch {
+      onNotice({ kind: "error", message: "Could not add that title." });
+    } finally {
+      setAdding(false);
+    }
+  };
   useEffect(() => {
     if (!Number.isInteger(id)) return;
     let cancelled = false;
@@ -546,7 +601,7 @@ function TitleDetails() {
   if (loading) return <Loading label="Loading title details…" />;
   if (!details) return <section className="not-found"><h1>Title unavailable</h1><p>{error}</p></section>;
   const title = titleOf(details);
-  return <section className="details-page"><button type="button" className="back-link back-button" onClick={() => navigate(-1)}>← Back</button><div className="details-hero"><Poster path={details.poster_path} title={title} size="medium" /><div><h1>{title}</h1><p className="rating">★ {details.vote_average.toFixed(1)} <small>/ 10</small></p></div></div><section className="overview-section"><h2>Overview</h2><p>{details.overview || "No overview available."}</p></section><WatchProvidersSection watchProviders={details["watch/providers"]} />{details.credits?.cast?.length ? <section className="cast-section"><h2>Top Cast</h2><div className="cast-grid">{details.credits.cast.slice(0, 10).map((person) => <article key={`${person.name}-${person.character || ""}`}><div className="cast-photo">{tmdbImage(person.profile_path, "profile") ? <img src={tmdbImage(person.profile_path, "profile")} alt="" /> : person.name.slice(0, 1)}</div><strong>{person.name}</strong><span>{person.character || ""}</span></article>)}</div></section> : null}</section>;
+  return <section className="details-page"><button type="button" className="back-link back-button" onClick={() => navigate(-1)}>← Back</button><div className="details-hero"><Poster path={details.poster_path} title={title} size="medium" /><div><h1>{title}</h1><p className="rating">★ {details.vote_average.toFixed(1)} <small>/ 10</small></p></div></div><section className="overview-section"><h2>Overview</h2><p>{details.overview || "No overview available."}</p></section>{candidateGroupId && <div className="add-to-group"><button className="primary-button" onClick={addToGroup} disabled={adding || alreadyInGroup}>{adding ? "Adding…" : alreadyInGroup ? "Already in this group" : "Add to this group"}</button></div>}<WatchProvidersSection watchProviders={details["watch/providers"]} />{details.credits?.cast?.length ? <section className="cast-section"><h2>Top Cast</h2><div className="cast-grid">{details.credits.cast.slice(0, 10).map((person) => <article key={`${person.name}-${person.character || ""}`}><div className="cast-photo">{tmdbImage(person.profile_path, "profile") ? <img src={tmdbImage(person.profile_path, "profile")} alt="" /> : person.name.slice(0, 1)}</div><strong>{person.name}</strong><span>{person.character || ""}</span></article>)}</div></section> : null}</section>;
 }
 
 function WatchProvidersSection({ watchProviders }: { watchProviders: TmdbDetails["watch/providers"] }) {
@@ -645,7 +700,7 @@ function RouterApp() {
     <Route path="/groups" element={<Dashboard user={user} onNotice={setNotice} />} />
     <Route path="/groups/:groupId" element={<GroupPage user={user} onNotice={setNotice} />} />
     <Route path="/groups/:groupId/search" element={<SearchPage user={user} onNotice={setNotice} />} />
-    <Route path="/title/:mediaType/:tmdbId" element={<TitleDetails />} />
+    <Route path="/title/:mediaType/:tmdbId" element={<TitleDetails user={user} onNotice={setNotice} />} />
     <Route path="/hidden-items" element={<HiddenItems user={user} onNotice={setNotice} />} />
     <Route path="/invite" element={<InvitePage user={user} />} />
     <Route path="*" element={<Navigate to="/groups" replace />} />

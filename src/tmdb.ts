@@ -29,6 +29,18 @@ export async function searchTitles(query: string) {
   return response.results.filter((result) => result.media_type === "movie" || result.media_type === "tv");
 }
 
+/**
+ * Trending titles for the week, filling the otherwise-blank idle search screen (#59).
+ * Same mixed movie/tv payload shape as searchTitles — entries carry media_type — so
+ * TmdbSearchResult covers it with no new types.
+ */
+export async function trendingTitles() {
+  const response = await request<{ results: TmdbSearchResult[] }>("/trending/all/week", {
+    language: "en-US",
+  });
+  return response.results.filter((result) => result.media_type === "movie" || result.media_type === "tv");
+}
+
 export function getTitleDetails(id: number, mediaType: string) {
   const endpoint = mediaType === "movie" ? `/movie/${id}` : `/tv/${id}`;
   // Streaming availability is included in this existing details response. TMDB
