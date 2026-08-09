@@ -558,6 +558,17 @@ function TitleDetails({ user, onNotice }: { user: User; onNotice: (notice: Notic
   // Android and iOS clients carry for the same purpose.
   const [searchParams] = useSearchParams();
   const candidateGroupId = searchParams.get("groupId");
+
+  // Following a "More like this" link navigates within the same route, so React
+  // Router keeps the browser's scroll offset — and the rail lives at the BOTTOM of
+  // the page, so you would land halfway down the new title with its poster,
+  // overview and providers above you. Tapping a similar title means you want to
+  // read about it, so start at the top. Keyed on the title, not the route, so it
+  // fires when only the params change. `body` scrolls here (no inner scroll
+  // container), which is why this is window.scrollTo.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [id, mediaType]);
   const [adding, setAdding] = useState(false);
   const [alreadyInGroup, setAlreadyInGroup] = useState(false);
 
