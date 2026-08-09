@@ -207,11 +207,16 @@ a { color: inherit; }
 .overview-section, .cast-section, .watch-providers-section { margin-top: 24px; }
 .overview-section h2, .cast-section h2, .watch-providers-heading h2 { margin-bottom: 8px; font-size: 22px; }
 .overview-section p { margin: 0; color: var(--on-surface); font-size: 16px; line-height: 1.55; }
-.cast-grid { display: flex; gap: 16px; overflow-x: auto; padding: 4px; }
-.cast-grid article { flex: 0 0 80px; min-width: 0; text-align: center; }
+/* Cards are wider than the 72px avatar and the labels wrap to two lines: on one
+   line at 80px anything past ~12 characters was cut ("Benedict Cum…"). 104px fits
+   the longest single token real cast names produce ("Schwarzenegger", ~100px at
+   this size) so the wrap never has to break a surname. start alignment keeps the
+   avatar row flush when one name wraps and its neighbour doesn't. */
+.cast-grid { display: flex; gap: 16px; overflow-x: auto; padding: 4px; align-items: start; }
+.cast-grid article { flex: 0 0 104px; min-width: 0; text-align: center; }
 .cast-photo { display: grid; width: 72px; height: 72px; margin: 0 auto 8px; place-items: center; overflow: hidden; color: var(--on-variant); background: var(--surface-variant); border-radius: 50%; font-size: 24px; }
 .cast-photo img { width: 100%; height: 100%; object-fit: cover; }
-.cast-grid strong, .cast-grid span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cast-grid strong, .cast-grid span { display: -webkit-box; overflow: hidden; overflow-wrap: break-word; line-height: 1.3; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .cast-grid strong { color: var(--on-surface); font-size: 12px; font-weight: 500; }
 .cast-grid span { margin-top: 2px; color: var(--on-variant); font-size: 11px; }
 .watch-providers-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
