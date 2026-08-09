@@ -45,7 +45,15 @@ export interface Invite {
 
 export interface TmdbSearchResult {
   id: number;
-  media_type: MediaType | "person";
+  /**
+   * Optional because the lists appended to a details request omit it: TMDB's
+   * `similar` returns bare movie/tv objects with no media_type at all (#62). Typing
+   * it as required was a lie that TypeScript could not catch — types are erased at
+   * runtime, so instead of an error the entries just failed the movie/tv filter and
+   * the rail came up silently empty. `similarTitles` fills the blank from the kind
+   * of the request that produced them.
+   */
+  media_type?: MediaType | "person";
   title?: string;
   name?: string;
   overview?: string;
@@ -56,6 +64,13 @@ export interface TmdbSearchResult {
 
 export interface TmdbDetails {
   id: number;
+  /**
+   * "More like this" (#62). TMDB uses two different key names for one UI concept:
+   * movies expose `recommendations`, TV exposes `similar`. Only one is ever
+   * populated for a given title; `similarTitles` normalizes them.
+   */
+  recommendations?: { results: TmdbSearchResult[] };
+  similar?: { results: TmdbSearchResult[] };
   title?: string;
   name?: string;
   overview?: string;

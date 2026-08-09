@@ -35,7 +35,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { auth, db, firebaseConfigured } from "./firebase";
-import { getTitleDetails, searchTitles, tmdbImage, trendingTitles } from "./tmdb";
+import { getTitleDetails, searchTitles, similarTitles, tmdbImage, trendingTitles } from "./tmdb";
 import {
   persistWatchRegion,
   preferredWatchRegion,
@@ -601,7 +601,14 @@ function TitleDetails({ user, onNotice }: { user: User; onNotice: (notice: Notic
   if (loading) return <Loading label="Loading title details…" />;
   if (!details) return <section className="not-found"><h1>Title unavailable</h1><p>{error}</p></section>;
   const title = titleOf(details);
-  return <section className="details-page"><button type="button" className="back-link back-button" onClick={() => navigate(-1)}>← Back</button><div className="details-hero"><Poster path={details.poster_path} title={title} size="medium" /><div><h1>{title}</h1><p className="rating">★ {details.vote_average.toFixed(1)} <small>/ 10</small></p></div></div><section className="overview-section"><h2>Overview</h2><p>{details.overview || "No overview available."}</p></section>{candidateGroupId && <div className="add-to-group"><button className="primary-button" onClick={addToGroup} disabled={adding || alreadyInGroup}>{adding ? "Adding…" : alreadyInGroup ? "Already in this group" : "Add to this group"}</button></div>}<WatchProvidersSection watchProviders={details["watch/providers"]} />{details.credits?.cast?.length ? <section className="cast-section"><h2>Top Cast</h2><div className="cast-grid">{details.credits.cast.slice(0, 10).map((person) => <article key={`${person.name}-${person.character || ""}`}><div className="cast-photo">{tmdbImage(person.profile_path, "profile") ? <img src={tmdbImage(person.profile_path, "profile")} alt="" /> : person.name.slice(0, 1)}</div><strong>{person.name}</strong><span>{person.character || ""}</span></article>)}</div></section> : null}</section>;
+  const similar = similarTitles(details, mediaType);
+  return <section className="details-page"><button type="button" className="back-link back-button" onClick={() => navigate(-1)}>← Back</button><div className="details-hero"><Poster path={details.poster_path} title={title} size="medium" /><div><h1>{title}</h1><p className="rating">★ {details.vote_average.toFixed(1)} <small>/ 10</small></p></div></div><section className="overview-section"><h2>Overview</h2><p>{details.overview || "No overview available."}</p></section>{candidateGroupId && <div className="add-to-group"><button className="primary-button" onClick={addToGroup} disabled={adding || alreadyInGroup}>{adding ? "Adding…" : alreadyInGroup ? "Already in this group" : "Add to this group"}</button></div>}<WatchProvidersSection watchProviders={details["watch/providers"]} />{details.credits?.cast?.length ? <section className="cast-section"><h2>Top Cast</h2><div className="cast-grid">{details.credits.cast.slice(0, 10).map((person) => <article key={`${person.name}-${person.character || ""}`}><div className="cast-photo">{tmdbImage(person.profile_path, "profile") ? <img src={tmdbImage(person.profile_path, "profile")} alt="" /> : person.name.slice(0, 1)}</div><strong>{person.name}</strong><span>{person.character || ""}</span></article>)}</div></section> : null}
+    {/* More like this (#62). Turns the details page from a dead end into a browsing
+        surface — before this the only way into the catalogue was typing an exact title.
+        The candidate group rides along in the link so a title found three hops deep can
+        still be added. */}
+    {similar.length > 0 && <section className="similar-section"><h2>More like this</h2><div className="similar-grid">{similar.slice(0, 12).map((item) => <Link className="similar-card" key={`${item.media_type}-${item.id}`} to={`/title/${item.media_type}/${item.id}${candidateGroupId ? `?groupId=${candidateGroupId}` : ""}`}>{tmdbImage(item.poster_path, "medium") ? <img src={tmdbImage(item.poster_path, "medium")} alt="" /> : <span className="similar-fallback" aria-hidden="true">FWF</span>}<strong>{titleOf(item)}</strong></Link>)}</div></section>}
+  </section>;
 }
 
 function WatchProvidersSection({ watchProviders }: { watchProviders: TmdbDetails["watch/providers"] }) {

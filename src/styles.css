@@ -339,3 +339,17 @@ a { color: inherit; }
 .add-to-group { margin: 16px 0 4px; }
 .add-to-group .primary-button { width: 100%; }
 .add-to-group .primary-button:disabled { opacity: .6; cursor: default; }
+
+/* More like this rail (#62). Mirrors .trending-grid but scrolls horizontally: this
+   sits at the end of a page rather than filling one, so it stays a rail rather than
+   reflowing into rows. */
+.similar-section { margin-top: 24px; }
+.similar-section h2 { margin-bottom: 8px; font-size: 22px; }
+.similar-grid { display: flex; gap: 14px; overflow-x: auto; padding: 4px; align-items: start; }
+.similar-card { flex: 0 0 104px; display: flex; flex-direction: column; gap: 5px; color: inherit; text-decoration: none; }
+.similar-card img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; background: var(--surface-variant); }
+.similar-fallback { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 2 / 3; border-radius: 8px; background: var(--surface-variant); color: var(--on-variant); font-size: 12px; font-weight: 600; }
+/* Two lines, same as the cast labels — a rail of titles has exactly the truncation
+   problem the cast names had. */
+.similar-card strong { display: -webkit-box; overflow: hidden; overflow-wrap: break-word; font-size: 13px; font-weight: 500; line-height: 1.3; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.similar-card:hover strong { text-decoration: underline; }
