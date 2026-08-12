@@ -184,6 +184,19 @@ a { color: inherit; }
 .pending-list button { padding: 4px 0; color: var(--error); background: transparent; border: 0; font-size: 12px; font-weight: 600; }
 .danger-zone { display: flex; justify-content: space-between; gap: 8px; padding-top: 14px; border-top: 1px solid var(--outline); }
 .danger-button { padding: 6px 9px; color: var(--error); background: color-mix(in srgb, var(--error) 12%, transparent); border: 0; border-radius: 8px; font-size: 12px; font-weight: 600; }
+/* Phone-only entry to the group options. The sidebar keeps the options in view on
+   the two-panel layout, but stacked single-column it landed below the whole
+   recommendation list; the button + sheet mirror the native apps' options menu.
+   Sheet chrome matches the region picker, the app's existing bottom-sheet shape. */
+.group-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.group-options-button { display: none; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); border: 0; border-radius: 10px; font-size: 13px; font-weight: 600; }
+.group-options-button:hover { background: color-mix(in srgb, var(--primary) 20%, transparent); }
+.options-sheet-backdrop { position: fixed; z-index: 20; inset: 0; display: flex; align-items: end; justify-content: center; padding: 20px; background: rgba(0, 0, 0, .62); }
+.options-sheet { width: min(560px, 100%); max-height: min(80vh, 680px); overflow-y: auto; background: var(--surface); border: 1px solid var(--outline); border-radius: 20px 20px 12px 12px; box-shadow: 0 -8px 32px rgba(0, 0, 0, .32); }
+.options-sheet-title { display: flex; align-items: center; justify-content: space-between; padding: 18px 16px 10px; }
+.options-sheet-title h2 { margin: 0; color: var(--on-surface); font-size: 22px; font-weight: 700; }
+.options-sheet-title button { display: grid; width: 36px; height: 36px; place-items: center; color: var(--on-variant); background: transparent; border: 0; border-radius: 50%; font-size: 26px; line-height: 1; }
+.options-sheet-title button:hover { background: var(--surface-variant); }
 
 .search-page { width: min(800px, 100%); margin: 0 auto; }
 .search-heading { margin: 8px 0 20px; }
@@ -295,7 +308,8 @@ a { color: inherit; }
   .dashboard-heading, .group-hero { align-items: stretch; flex-direction: column; }
   .quick-create { width: 100%; }
   .dashboard-grid, .group-layout { grid-template-columns: 1fr; gap: 28px; }
-  .group-sidebar { order: 2; }
+  .group-sidebar { display: none; }
+  .group-options-button { display: inline-flex; }
   .group-hero .primary-link { align-self: start; }
   .recommendation { grid-template-columns: 56px minmax(0, 1fr) 36px; gap: 10px; }
   .recommendation .poster { height: 84px; }
