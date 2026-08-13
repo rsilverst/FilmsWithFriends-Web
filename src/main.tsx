@@ -34,6 +34,7 @@ import {
   where,
   writeBatch,
 } from "firebase/firestore";
+import { FirebaseError } from "firebase/app";
 import { auth, db, firebaseConfigured } from "./firebase";
 import { getTitleDetails, searchTitles, similarTitles, tmdbImage, trendingTitles } from "./tmdb";
 import {
@@ -147,17 +148,48 @@ function ConnectionRequired() {
   </section></main>;
 }
 
-function Login({ onNotice }: { onNotice: (notice: Notice) => void }) {
+// Google's hosted sign-in page keeps its in-flight state in sessionStorage and
+// dead-ends on a bare "Unable to save initial state" page when the browser forbids
+// the write — typical of email apps' in-app browsers and strict privacy modes.
+// This probe runs in the same browser context, so a failure here predicts that
+// dead end and lets us swap it for guidance while the user is still on our page.
+function sessionStorageBlocked() {
+  try {
+    sessionStorage.setItem("fwf-storage-probe", "1");
+    sessionStorage.removeItem("fwf-storage-probe");
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+const STORAGE_BLOCKED_MESSAGE = "Google sign-in needs session storage, which this browser is blocking. If this page opened inside an email app, open it in Safari or Chrome and try again.";
+
+function signInErrorMessage(error: unknown) {
+  const code = error instanceof FirebaseError ? error.code : "";
+  if (code === "auth/missing-initial-state" || code === "auth/web-storage-unsupported") return STORAGE_BLOCKED_MESSAGE;
+  if (code === "auth/popup-blocked") return "The browser blocked the Google sign-in window. Allow pop-ups for this site and try again.";
+  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return "The Google sign-in window closed before finishing. Try again when you’re ready.";
+  if (code === "auth/network-request-failed") return "Google sign-in couldn’t reach the network. Check your connection and try again.";
+  return error instanceof Error ? error.message : "Google sign-in did not finish.";
+}
+
+function Login() {
   const [busy, setBusy] = useState(false);
+  // Shown inside the card: the floating NoticeBanner only renders in the signed-in
+  // shell, so notices raised from this screen were never visible.
+  const [error, setError] = useState("");
   const beginSignIn = async () => {
     if (!auth) return;
+    if (sessionStorageBlocked()) { setError(STORAGE_BLOCKED_MESSAGE); return; }
     setBusy(true);
+    setError("");
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
       await signInWithPopup(auth, provider);
-    } catch (error) {
-      onNotice({ kind: "error", message: error instanceof Error ? error.message : "Google sign-in did not finish." });
+    } catch (issue) {
+      setError(signInErrorMessage(issue));
     } finally {
       setBusy(false);
     }
@@ -169,6 +201,7 @@ function Login({ onNotice }: { onNotice: (notice: Notice) => void }) {
     <button className="google-button" onClick={beginSignIn} disabled={busy}>
       {busy ? "Signing in…" : "Continue with Google"}
     </button>
+    {error && <p className="inline-error" role="alert">{error}</p>}
     <p className="subtle">Use the same Google account as your Android or iOS app to see your existing groups.</p>
   </section></main>;
 }
@@ -296,6 +329,16 @@ function Dashboard({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
   };
 
   const visibleInvites = invites.filter((invite) => !groups.some((group) => group.id === invite.groupId));
+  const groupsPanel = <section className="groups-panel">
+    <div className="section-title"><h2>My Groups</h2></div>
+    {groups.length ? <div className="group-grid">{groups.map((group) => <button key={group.id} className="group-card" onClick={() => navigate(`/groups/${group.id}`)}>
+      <span className="group-card-icon" aria-hidden="true" /><span><strong>{group.name}</strong><small>{group.memberIds.length} {group.memberIds.length === 1 ? "member" : "members"}</small></span><i aria-hidden="true">›</i>
+    </button>)}</div> : <Empty title="No Groups Yet" body="Create a group to start curating watchlists and voting on movies with your friends!" action={<button className="primary-link" onClick={() => document.getElementById("new-group")?.focus()}>Create Your First Group</button>} />}
+  </section>;
+  const invitesPanel = <aside className="invites-panel">
+    <div className="section-title"><h2>Pending Invites</h2></div>
+    {visibleInvites.length ? visibleInvites.map((invite) => <article className="invite-card" key={invite.id}><h3>You’ve been invited!</h3><p>To join group: {invite.groupName}</p><div><button className="secondary-button" onClick={() => declineInvite(invite)}>Decline</button><button onClick={() => acceptInvite(invite)}>Accept</button></div></article>) : <p className="panel-empty">New invitations will appear here.</p>}
+  </aside>;
   return <>
     <section className="page-heading dashboard-heading">
       <div><h1>My Groups</h1></div>
@@ -304,17 +347,13 @@ function Dashboard({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
         <div><input id="new-group" value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="Group name" maxLength={100} /><button disabled={creating}>{creating ? "Creating…" : "Create"}</button></div>
       </form>
     </section>
+    {/* Invites lead when any exist: the phone layout stacks these panels, and a new
+        invitee's first screen was the "No Groups Yet" zero state with the accept
+        card below the fold. Desktop placement is pinned per-panel in CSS, so DOM
+        order here only drives the stacked layout and reading/tab order — where the
+        invite is the primary action. */}
     {loading ? <Loading /> : <div className="dashboard-grid">
-      <section className="groups-panel">
-        <div className="section-title"><h2>My Groups</h2></div>
-        {groups.length ? <div className="group-grid">{groups.map((group) => <button key={group.id} className="group-card" onClick={() => navigate(`/groups/${group.id}`)}>
-          <span className="group-card-icon" aria-hidden="true" /><span><strong>{group.name}</strong><small>{group.memberIds.length} {group.memberIds.length === 1 ? "member" : "members"}</small></span><i aria-hidden="true">›</i>
-        </button>)}</div> : <Empty title="No Groups Yet" body="Create a group to start curating watchlists and voting on movies with your friends!" action={<button className="primary-link" onClick={() => document.getElementById("new-group")?.focus()}>Create Your First Group</button>} />}
-      </section>
-      <aside className="invites-panel">
-        <div className="section-title"><h2>Pending Invites</h2></div>
-        {visibleInvites.length ? visibleInvites.map((invite) => <article className="invite-card" key={invite.id}><h3>You’ve been invited!</h3><p>To join group: {invite.groupName}</p><div><button className="secondary-button" onClick={() => declineInvite(invite)}>Decline</button><button onClick={() => acceptInvite(invite)}>Accept</button></div></article>) : <p className="panel-empty">New invitations will appear here.</p>}
-      </aside>
+      {visibleInvites.length ? <>{invitesPanel}{groupsPanel}</> : <>{groupsPanel}{invitesPanel}</>}
     </div>}
   </>;
 }
@@ -716,7 +755,7 @@ function RouterApp() {
   }, [user]);
   if (!firebaseConfigured) return <ConnectionRequired />;
   if (!ready) return <Loading label="Opening Films with Friends…" />;
-  if (!user) return <Login onNotice={setNotice} />;
+  if (!user) return <Login />;
   return <AppShell user={user} onNotice={setNotice}><NoticeBanner notice={notice} onDismiss={() => setNotice(null)} /><Routes>
     <Route path="/login" element={<Navigate to="/groups" replace />} />
     <Route path="/groups" element={<Dashboard user={user} onNotice={setNotice} />} />

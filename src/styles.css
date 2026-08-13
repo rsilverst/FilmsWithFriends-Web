@@ -83,7 +83,7 @@ a { color: inherit; }
 .auth-card { width: min(400px, 100%); text-align: center; }
 .login-app-icon { width: 96px; height: 96px; margin: 0 auto 28px; padding: 8px; background: var(--primary); border-radius: 22px; box-shadow: 0 8px 22px color-mix(in srgb, var(--primary) 22%, transparent); }
 .auth-card h1 { margin: 0; color: var(--on-background); font-size: 36px; font-weight: 800; letter-spacing: -.5px; line-height: 1.22; }
-.auth-card > p:not(.subtle) { margin: 10px 0 0; color: var(--on-variant); font-size: 16px; line-height: 1.55; }
+.auth-card > p:not(.subtle):not(.inline-error) { margin: 10px 0 0; color: var(--on-variant); font-size: 16px; line-height: 1.55; }
 .auth-card .subtle { margin: 16px 0 0; color: var(--on-variant); font-size: 12px; line-height: 1.5; }
 .connection-card { text-align: left; }
 .connection-card .login-app-icon { margin-left: 0; }
@@ -108,7 +108,10 @@ a { color: inherit; }
 .quick-create button { min-height: 44px; border-radius: 12px; }
 
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .42fr); gap: 36px; align-items: start; }
-.groups-panel, .invites-panel { min-width: 0; }
+/* Placement is pinned because the Dashboard puts the invites panel first in the DOM
+   when invites exist; without this, that order would also swap the two columns. */
+.groups-panel { grid-row: 1; grid-column: 1; min-width: 0; }
+.invites-panel { grid-row: 1; grid-column: 2; min-width: 0; }
 .section-title { display: flex; align-items: center; justify-content: space-between; min-height: 34px; margin-bottom: 10px; }
 .section-title h2, .list-toolbar h2, .cast-section h2, .overview-section h2, .watch-providers-heading h2 { margin: 0; color: var(--on-background); font-size: 18px; font-weight: 700; letter-spacing: -.15px; }
 .section-title span { display: none; }
@@ -295,6 +298,7 @@ a { color: inherit; }
   .dashboard-heading, .group-hero { align-items: stretch; flex-direction: column; }
   .quick-create { width: 100%; }
   .dashboard-grid, .group-layout { grid-template-columns: 1fr; gap: 28px; }
+  .groups-panel, .invites-panel { grid-row: auto; grid-column: auto; }
   .group-sidebar { order: 2; }
   .group-hero .primary-link { align-self: start; }
   .recommendation { grid-template-columns: 56px minmax(0, 1fr) 36px; gap: 10px; }
