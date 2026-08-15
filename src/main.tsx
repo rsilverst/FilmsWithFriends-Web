@@ -369,6 +369,7 @@ function GroupPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
   const [rename, setRename] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showOptions, setShowOptions] = useState(false);
 
   useEffect(() => {
     if (!db || !groupId) return;
@@ -380,6 +381,13 @@ function GroupPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
   }, [groupId, user.uid]);
 
   useEffect(() => { setRename(group?.name || ""); }, [group?.name]);
+
+  useEffect(() => {
+    if (!showOptions) return;
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setShowOptions(false); };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [showOptions]);
 
   const visibleRecommendations = useMemo(() => recommendations.filter((recommendation) => !hiddenIds.includes(recommendation.tmdbId)).sort((a, b) => sort === "score" ? b.netScore - a.netScore || b.addedAtTimestamp - a.addedAtTimestamp : b.addedAtTimestamp - a.addedAtTimestamp), [recommendations, hiddenIds, sort]);
 
@@ -505,9 +513,16 @@ function GroupPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
 
   if (group === null) return <section className="not-found"><p className="eyebrow">Screening room unavailable</p><h1>We can’t find this group.</h1><Link to="/groups">Back to your groups</Link></section>;
   const isOwner = group.ownerId === user.uid;
+  // Rendered in two hosts: the sidebar <details> on the two-panel layout, and a
+  // modal sheet behind the hero's Options button on the single-column phone layout,
+  // where the sidebar used to stack below the recommendation list and was never
+  // seen past a few titles. The native clients keep these behind an options menu
+  // for the same reason. Both hosts stay mounted (CSS shows one at a time), so the
+  // suffix keeps label/input ids unique.
+  const optionsContent = (idSuffix: string) => <div className="settings-content"><form onSubmit={renameGroup}><label htmlFor={`rename-group-${idSuffix}`}>Group Name</label><div className="inline-form"><input id={`rename-group-${idSuffix}`} value={rename} onChange={(event) => setRename(event.target.value)} maxLength={100} /><button>Rename</button></div></form><form onSubmit={sendInvite}><label htmlFor={`invite-email-${idSuffix}`}>Invite Friend</label><div className="inline-form"><input id={`invite-email-${idSuffix}`} type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="Email address" /><button disabled={busy}>{busy ? "…" : "Invite"}</button></div></form>{pendingInvites.length > 0 && <div className="pending-list"><p>Pending Invites ({pendingInvites.length})</p>{pendingInvites.map((invite) => <div key={invite.id}><span>{invite.targetEmail}</span><button onClick={() => revokeInvite(invite)}>Revoke</button></div>)}</div>}<div className="danger-zone"><button className="text-button" onClick={leaveGroup}>Leave Group</button>{isOwner && <button className="danger-button" onClick={deleteGroup}>Delete Group</button>}</div></div>;
   return <>
     <section className="group-hero">
-      <div><Link className="back-link" to="/groups">← Back</Link><h1>{group.name}</h1><div className="member-strip">{group.memberIds.map((id) => { const member = group.memberProfiles[id]; return <span key={id} title={member?.displayName || "Group member"}>{member?.photoUrl ? <img src={member.photoUrl} alt="" referrerPolicy="no-referrer" /> : (member?.displayName || "?").slice(0, 1)}</span>; })}</div></div>
+      <div><Link className="back-link" to="/groups">← Back</Link><div className="group-title-row"><h1>{group.name}</h1><button type="button" className="group-options-button" onClick={() => setShowOptions(true)} aria-haspopup="dialog" aria-expanded={showOptions}><span aria-hidden="true">⚙</span> Options</button></div><div className="member-strip">{group.memberIds.map((id) => { const member = group.memberProfiles[id]; return <span key={id} title={member?.displayName || "Group member"}>{member?.photoUrl ? <img src={member.photoUrl} alt="" referrerPolicy="no-referrer" /> : (member?.displayName || "?").slice(0, 1)}</span>; })}</div></div>
       <Link className="primary-link" to={`/groups/${groupId}/search`}><span aria-hidden="true">+</span> Add Recommendation</Link>
     </section>
     <div className="group-layout">
@@ -523,9 +538,15 @@ function GroupPage({ user, onNotice }: { user: User; onNotice: (notice: Notice) 
           <div className="recommendation-actions" aria-label={`Actions for ${recommendation.title}`}><button className="hide-action" aria-label={`Hide ${recommendation.title}`} title="Hide this title from your watchlists" onClick={() => hideItem(recommendation)}>Hide</button>{recommendation.addedBy === user.uid && <button className="remove-action" aria-label={`Remove ${recommendation.title}`} title="Remove this recommendation from the group" onClick={() => deleteRecommendation(recommendation)}>Remove</button>}</div>
         </article>)}</div> : <Empty title="No recommendations yet" body="Add movies or TV shows your group should watch together." action={<Link className="primary-link" to={`/groups/${groupId}/search`}>Add Recommendation</Link>} />}
       </section>
-      <aside className="group-sidebar"><details open><summary>Group Options <span>⌄</span></summary><div className="settings-content"><form onSubmit={renameGroup}><label htmlFor="rename-group">Group Name</label><div className="inline-form"><input id="rename-group" value={rename} onChange={(event) => setRename(event.target.value)} maxLength={100} /><button>Rename</button></div></form><form onSubmit={sendInvite}><label htmlFor="invite-email">Invite Friend</label><div className="inline-form"><input id="invite-email" type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="Email address" /><button disabled={busy}>{busy ? "…" : "Invite"}</button></div></form>{pendingInvites.length > 0 && <div className="pending-list"><p>Pending Invites ({pendingInvites.length})</p>{pendingInvites.map((invite) => <div key={invite.id}><span>{invite.targetEmail}</span><button onClick={() => revokeInvite(invite)}>Revoke</button></div>)}</div>}<div className="danger-zone"><button className="text-button" onClick={leaveGroup}>Leave Group</button>{isOwner && <button className="danger-button" onClick={deleteGroup}>Delete Group</button>}</div></div></details>
+      <aside className="group-sidebar"><details open><summary>Group Options <span>⌄</span></summary>{optionsContent("panel")}</details>
       </aside>
     </div>
+    {showOptions ? <div className="options-sheet-backdrop" role="presentation" onClick={() => setShowOptions(false)}>
+      <section className="options-sheet" role="dialog" aria-modal="true" aria-labelledby="group-options-title" onClick={(event) => event.stopPropagation()}>
+        <div className="options-sheet-title"><h2 id="group-options-title">Group Options</h2><button type="button" aria-label="Close group options" onClick={() => setShowOptions(false)}>×</button></div>
+        {optionsContent("sheet")}
+      </section>
+    </div> : null}
   </>;
 }
 
